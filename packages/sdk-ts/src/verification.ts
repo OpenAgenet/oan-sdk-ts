@@ -101,12 +101,17 @@ async function inspectIdentityEvidence(input: IdentityEvidenceInput, policy: Ide
       const issuer = typeof vc.issuer === 'string' ? vc.issuer : vc.issuer?.id;
       const subject = vc.credentialSubject;
       const pkg = input.resourcePackage;
+      const sameHash = (left: unknown, right: unknown) => {
+        if (typeof left !== 'string' || typeof right !== 'string') return false;
+        const normalize = (value: string) => value.startsWith('sha256:') ? value.slice(7) : value;
+        return /^[0-9a-f]{64}$/.test(normalize(left)) && normalize(left) === normalize(right);
+      };
       if (!pkg || issuer !== policy.registrar.did || subject?.id !== input.expectedDid
         || subject.registrarDid !== policy.registrar.did || vc.proof?.verificationMethod !== policy.registrar.verificationMethod
         || vc.proof?.proofPurpose !== 'assertionMethod'
         || !Array.isArray(vc.type) || !vc.type.includes('OANResourceRegistrationCredential')
-        || subject.packageVersion !== pkg.packageVersion || subject.didDocumentHash !== pkg.didDocumentHash
-        || subject.metadataHash !== pkg.metadataHash || subject.packageHash !== pkg.packageHash) throw new Error();
+        || subject.packageVersion !== pkg.packageVersion || !sameHash(subject.didDocumentHash, pkg.didDocumentHash)
+        || !sameHash(subject.metadataHash, pkg.metadataHash) || !sameHash(subject.packageHash, pkg.packageHash)) throw new Error();
       const now = policy.now ?? Date.now();
       if (!Number.isFinite(Date.parse(vc.issuanceDate)) || Date.parse(vc.issuanceDate) > now + 30000
         || (vc.expirationDate && (!Number.isFinite(Date.parse(vc.expirationDate)) || Date.parse(vc.expirationDate) <= now))) throw new Error();

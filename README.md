@@ -210,6 +210,39 @@ The renderer translates built-in labels only. Original JSON property names,
 DIDs, contexts, types, schema identifiers, cryptosuites, digests, and proof
 values remain unchanged.
 
+## Development and CI
+
+GitHub Actions runs the following checks on Node.js 22 and 24 for branch pushes
+and pull requests. They also run from a standalone checkout without sibling
+repositories or live OAN services:
+
+```sh
+npm ci
+npm run typecheck
+npm run test:ci
+npm run build
+```
+
+`test:ci` runs the protocol architecture check, the client workflow tests, and
+the self-contained tests listed in `package.json` (signing, identity-evidence,
+registration-material, DID continuity, and presentation model and format
+tests). A new test that needs no sibling repository belongs in that list.
+
+`npm test` runs both `test:ci` and `test:integration`. The latter retains the SDK
+core, Node identity-store, standard Data Integrity, credential, presentation,
+visualizer, and shared Rust fixture checks. These require external fixtures that
+are not included in this checkout:
+
+- `../oan-protocol-common/`, for its `schemas/` and `test-fixtures/` (DID,
+  signature, identity-runtime, credential, revocation, presentation, and
+  infrastructure-admission fixtures).
+- `../oan-design-docs/genesis/nodes/genesis-registrar-1/`, containing `node.json`
+  and `identity.json` (or set `OAN_GENESIS_REGISTRAR_DIR` to that directory).
+
+Once those fixtures are available, run `npm test` for the full suite. Missing
+fixtures remain errors; a passing CI run covers only the self-contained suite,
+typechecking, and the package build.
+
 ## License
 
 This SDK repository is licensed under `Apache-2.0` to keep developer adoption

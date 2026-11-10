@@ -25,11 +25,19 @@ export async function prepareRegistrationMaterial(
     submission,
   ) as ResourceRegistrationSubmission["didDocument"];
 
-  const didDocumentHash = `${hashAlgorithm}:${await hashDidDocumentWithProof(submission.didDocument)}`;
-  submission.didDocumentHash = didDocumentHash;
-
   const metadata = buildResourceMetadata(submission, now);
   submission.metadataHash = `${hashAlgorithm}:${await hashJson(metadata)}`;
+  const packageInfo = asRecord(submission.didDocument.oanMetadata?.packageInfo);
+  submission.didDocument.oanMetadata = {
+    ...submission.didDocument.oanMetadata!,
+    packageInfo: {
+      ...packageInfo,
+      version: submission.packageVersion,
+      metadataHash: submission.metadataHash,
+    },
+  };
+  submission.didDocumentHash =
+    `${hashAlgorithm}:${await hashDidDocumentWithProof(submission.didDocument)}`;
   submission.packageHash = `${hashAlgorithm}:${await hashRegistrationPackageBinding(submission)}`;
   submission.metadata = {
     ...(typeof submission.metadata === "object" && submission.metadata

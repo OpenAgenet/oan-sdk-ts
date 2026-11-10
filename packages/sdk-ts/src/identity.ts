@@ -521,6 +521,9 @@ export async function finalizeRegistrationUpdateSubmissionWithProof(
     }),
     packageInfo,
   };
+  const now = options.now ?? new Date();
+  const { prepareRegistrationMaterial } = await import("./registration-material.js");
+  submission = await prepareRegistrationMaterial(submission, now);
   const hashAlgorithm = submission.hashAlgorithm || "sha256";
   submission.didDocument = await signDidDocumentProof(
     submission.didDocument,
@@ -528,7 +531,6 @@ export async function finalizeRegistrationUpdateSubmissionWithProof(
   );
   submission.didDocumentHash =
     `${hashAlgorithm}:${await hashDidDocumentWithProof(submission.didDocument)}`;
-  const now = options.now ?? new Date();
   const currentIsSelfControlled = currentControllerDid === submission.resourceDid;
   const subjectAuthority = currentIsSelfControlled
     ? currentAuthorityIdentity
@@ -605,10 +607,12 @@ export async function finalizeRegistrationSubmissionWithProof(
   if (externalController && metadataControllerDid !== options.controllerIdentity.did) {
     throw new Error("controller_identity_mismatch");
   }
+  const now = options.now ?? new Date();
+  const { prepareRegistrationMaterial } = await import("./registration-material.js");
+  submission = await prepareRegistrationMaterial(submission, now);
   const hashAlgorithm = submission.hashAlgorithm || "sha256";
   submission.didDocument = await signDidDocumentProof(submission.didDocument, identity);
   submission.didDocumentHash = `${hashAlgorithm}:${await hashDidDocumentWithProof(submission.didDocument)}`;
-  const now = options.now ?? new Date();
   const verificationMethod = identity.verificationMethodId || `${identity.did}#key-1`;
   const subjectChallenge: DidControlChallenge = {
     challengeId: `subject-control-${now.getTime().toString(36)}-${randomBase58(8)}`,

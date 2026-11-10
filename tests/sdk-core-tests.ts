@@ -843,6 +843,26 @@ assert(
   "self-controller submission must not attach external controllerAuthorizationProof",
 );
 assert(
+  selfControllerSubmission.didDocument.oanMetadata?.packageInfo?.metadataHash ===
+    selfControllerSubmission.metadataHash,
+  "direct finalization must prepare and embed metadataHash without a separate preparation call",
+);
+assert(
+  selfControllerSubmission.metadataHash !== "sha256:self-controller-metadata" &&
+    selfControllerSubmission.packageHash !== "sha256:self-controller-package",
+  "direct finalization must replace caller placeholders with hashes of finalized material",
+);
+assert(
+  selfControllerSubmission.didDocumentHash ===
+    `sha256:${await hashDidDocumentWithProof(selfControllerSubmission.didDocument)}`,
+  "direct finalization must hash the signed document after embedding metadataHash",
+);
+assert(
+  selfControllerSubmission.packageHash ===
+    `sha256:${await hashRegistrationPackageBinding(selfControllerSubmission)}`,
+  "direct finalization must bind the final document and metadata hashes",
+);
+assert(
   !!selfControllerSubmission.subjectControlProof &&
     selfControllerSubmission.subjectControlProof.challenge.subjectDid === selfControllerIdentity.did,
   "self-controller submission must include subject control proof",
@@ -870,6 +890,16 @@ assert(
   finalizedTransfer.didDocument.oanMetadata?.packageInfo?.previousVersion ===
     finalizedIdentitySubmission.packageVersion,
   "updates must bind the previous accepted version before signing",
+);
+assert(
+  finalizedTransfer.didDocument.oanMetadata?.packageInfo?.metadataHash ===
+    finalizedTransfer.metadataHash,
+  "updates must bind the finalized metadata hash before signing",
+);
+assert(
+  finalizedTransfer.didDocumentHash ===
+    `sha256:${await hashDidDocumentWithProof(finalizedTransfer.didDocument)}`,
+  "direct update finalization must hash the signed document after preparing update material",
 );
 assert(
   finalizedTransfer.didDocument.oanMetadata?.controllerDid === controllerIdentity.did,

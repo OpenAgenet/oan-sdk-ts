@@ -479,14 +479,25 @@ export async function finalizeRegistrationUpdateSubmissionWithProof(
   options: RegistrationUpdateProofOptions,
 ): Promise<ResourceRegistrationSubmission> {
   const { currentState, currentAuthorityIdentity, nextResourceIdentity } = options;
+  validateOanIdentityRecord(currentAuthorityIdentity);
+  validateOanIdentityRecord(nextResourceIdentity);
   if (currentState.didDocument.id !== submission.resourceDid) {
     throw new Error("current_state_resource_mismatch");
   }
   if (!currentState.packageVersion) throw new Error("current_state_version_missing");
+  const recordedCurrentVersion = currentState.didDocument.oanMetadata?.packageInfo?.version;
+  if (recordedCurrentVersion && recordedCurrentVersion !== currentState.packageVersion) {
+    throw new Error("current_state_version_mismatch");
+  }
+  if (!submission.packageVersion) throw new Error("next_version_missing");
   if (nextResourceIdentity.did !== submission.resourceDid) {
     throw new Error("resource_identity_mismatch");
   }
   const currentControllerDid = singleControllerDid(currentState.didDocument);
+  const recordedCurrentController = currentState.didDocument.oanMetadata?.controllerDid;
+  if (recordedCurrentController && recordedCurrentController !== currentControllerDid) {
+    throw new Error("current_state_controller_mismatch");
+  }
   if (currentAuthorityIdentity.did !== currentControllerDid) {
     throw new Error("current_authority_identity_mismatch");
   }

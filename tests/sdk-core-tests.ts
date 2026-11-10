@@ -888,6 +888,36 @@ assert(
   finalizedTransfer.subjectControlProof?.proof.verificationMethod === agentIdentity.verificationMethodId,
   "externally controlled updates must prove possession of the candidate resource key",
 );
+assert(
+  finalizedTransfer.controllerAuthorizationProof?.challenge.didDocumentHash ===
+    finalizedTransfer.didDocumentHash &&
+    finalizedTransfer.controllerAuthorizationProof.challenge.metadataHash ===
+    finalizedTransfer.metadataHash,
+  "current-controller authorization must bind the finalized target hashes",
+);
+assert(
+  finalizedTransfer.packageHash ===
+    `sha256:${await hashRegistrationPackageBinding(finalizedTransfer)}`,
+  "updated package hash must bind the finalized update state",
+);
+assert(
+  !JSON.stringify(finalizedTransfer).includes("privateKeyJwk"),
+  "update submissions must never expose private identity material",
+);
+const transferControllerProof = finalizedTransfer.controllerAuthorizationProof!;
+const transferAuthorizedByA = await globalThis.crypto.subtle.verify(
+  { name: "Ed25519" },
+  await globalThis.crypto.subtle.importKey(
+    "jwk",
+    subjectIdentity.publicKeyJwk as JsonWebKey,
+    { name: "Ed25519" },
+    false,
+    ["verify"],
+  ),
+  base58MultibaseToBytes(transferControllerProof.proof.proofValue).buffer as ArrayBuffer,
+  new TextEncoder().encode(testCanonicalJson(transferControllerProof.challenge)),
+);
+assert(transferAuthorizedByA, "A-to-B controller proof must cryptographically verify with A's key");
 
 const externalToSelfCandidate = createRegistrationSubmissionFromIdentity(agentIdentity, {
   packageVersion: "2.0.0",
@@ -966,6 +996,86 @@ try {
     error instanceof Error && error.message === "current_authority_identity_mismatch";
 }
 assert(wrongCurrentAuthorityRejected, "SDK must reject an identity that is not the current authority");
+
+const refreshedCandidate = createRegistrationSubmissionFromIdentity(agentIdentity, {
+  packageVersion: "3.0.0",
+});
+refreshedCandidate.didDocument.controller = controllerIdentity.did;
+refreshedCandidate.didDocument.oanMetadata!.controllerDid = controllerIdentity.did;
+refreshedCandidate.didDocument.oanMetadata!.publisherDid = controllerIdentity.did;
+const refreshedAfterConflict = await finalizeRegistrationUpdateSubmissionWithProof(
+  refreshedCandidate,
+  {
+    currentState: {
+      didDocument: finalizedTransfer.didDocument,
+      packageVersion: finalizedTransfer.packageVersion,
+    },
+    currentAuthorityIdentity: controllerIdentity,
+    nextResourceIdentity: agentIdentity,
+    registrarDid: "did:oan:P9aBc:7YpQm9Kx2VnRb6Ts3WfHa4Cd5Ej8LgNz",
+  },
+);
+assert(
+  refreshedAfterConflict.controllerAuthorizationProof?.challenge.controllerDid === controllerIdentity.did,
+  "a retry after refreshing current state must be signed by the refreshed controller",
+);
+assert(
+  refreshedAfterConflict.didDocument.oanMetadata?.packageInfo?.previousVersion === "2.0.0",
+  "a refreshed retry must not reuse the stale previousVersion",
+);
+assert(
+  refreshedAfterConflict.controllerAuthorizationProof?.challenge.nonce !==
+    finalizedTransfer.controllerAuthorizationProof?.challenge.nonce,
+  "a refreshed retry must use a new authorization nonce",
+);
+
+const inconsistentCurrentVersion = JSON.parse(
+  JSON.stringify(finalizedIdentitySubmission.didDocument),
+) as DidDocument;
+inconsistentCurrentVersion.oanMetadata!.packageInfo!.version = "unexpected-version";
+let inconsistentCurrentVersionRejected = false;
+try {
+  await finalizeRegistrationUpdateSubmissionWithProof(
+    createRegistrationSubmissionFromIdentity(agentIdentity, { packageVersion: "2.0.0" }),
+    {
+      currentState: {
+        didDocument: inconsistentCurrentVersion,
+        packageVersion: finalizedIdentitySubmission.packageVersion,
+      },
+      currentAuthorityIdentity: subjectIdentity,
+      nextResourceIdentity: agentIdentity,
+      registrarDid: "did:oan:P9aBc:7YpQm9Kx2VnRb6Ts3WfHa4Cd5Ej8LgNz",
+    },
+  );
+} catch (error) {
+  inconsistentCurrentVersionRejected =
+    error instanceof Error && error.message === "current_state_version_mismatch";
+}
+assert(inconsistentCurrentVersionRejected, "SDK must reject an inconsistent current version");
+
+const inconsistentCurrentController = JSON.parse(
+  JSON.stringify(finalizedIdentitySubmission.didDocument),
+) as DidDocument;
+inconsistentCurrentController.oanMetadata!.controllerDid = controllerIdentity.did;
+let inconsistentCurrentControllerRejected = false;
+try {
+  await finalizeRegistrationUpdateSubmissionWithProof(
+    createRegistrationSubmissionFromIdentity(agentIdentity, { packageVersion: "2.0.0" }),
+    {
+      currentState: {
+        didDocument: inconsistentCurrentController,
+        packageVersion: finalizedIdentitySubmission.packageVersion,
+      },
+      currentAuthorityIdentity: subjectIdentity,
+      nextResourceIdentity: agentIdentity,
+      registrarDid: "did:oan:P9aBc:7YpQm9Kx2VnRb6Ts3WfHa4Cd5Ej8LgNz",
+    },
+  );
+} catch (error) {
+  inconsistentCurrentControllerRejected =
+    error instanceof Error && error.message === "current_state_controller_mismatch";
+}
+assert(inconsistentCurrentControllerRejected, "SDK must reject an inconsistent current controller");
 
 const rotatedSelfIdentity = await createAgentIdentity(
   "Self Controlled Skill Rotated",

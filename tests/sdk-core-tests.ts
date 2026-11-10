@@ -46,6 +46,7 @@ import {
   hashDidDocumentWithProof,
   didDocumentSignatureInput,
   finalizeRegistrationSubmissionWithProof,
+  finalizeRegistrationUpdateSubmissionWithProof,
   getRegistrationExternalIdentifierIds,
   parseDidOan,
   parseMinimalVerifiablePresentation,
@@ -845,6 +846,175 @@ assert(
   !!selfControllerSubmission.subjectControlProof &&
     selfControllerSubmission.subjectControlProof.challenge.subjectDid === selfControllerIdentity.did,
   "self-controller submission must include subject control proof",
+);
+const transferSubmission = createRegistrationSubmissionFromIdentity(agentIdentity, {
+  packageVersion: "2.0.0",
+  manifestUrl: "https://example.org/skills/sdk-test-v2.json",
+});
+transferSubmission.didDocument.controller = controllerIdentity.did;
+transferSubmission.didDocument.oanMetadata!.controllerDid = controllerIdentity.did;
+transferSubmission.didDocument.oanMetadata!.publisherDid = controllerIdentity.did;
+const finalizedTransfer = await finalizeRegistrationUpdateSubmissionWithProof(
+  transferSubmission,
+  {
+    currentState: {
+      didDocument: finalizedIdentitySubmission.didDocument,
+      packageVersion: finalizedIdentitySubmission.packageVersion,
+    },
+    currentAuthorityIdentity: subjectIdentity,
+    nextResourceIdentity: agentIdentity,
+    registrarDid: "did:oan:P9aBc:7YpQm9Kx2VnRb6Ts3WfHa4Cd5Ej8LgNz",
+  },
+);
+assert(
+  finalizedTransfer.didDocument.oanMetadata?.packageInfo?.previousVersion ===
+    finalizedIdentitySubmission.packageVersion,
+  "updates must bind the previous accepted version before signing",
+);
+assert(
+  finalizedTransfer.didDocument.oanMetadata?.controllerDid === controllerIdentity.did,
+  "the candidate document must retain the next controller",
+);
+assert(
+  finalizedTransfer.controllerAuthorizationProof?.challenge.controllerDid === subjectIdentity.did,
+  "A-to-B transfer must be authorized by current controller A",
+);
+assert(
+  finalizedTransfer.controllerAuthorizationProof?.proof.verificationMethod ===
+    subjectIdentity.verificationMethodId,
+  "A-to-B transfer must not require B to sign the takeover",
+);
+assert(
+  finalizedTransfer.subjectControlProof?.proof.verificationMethod === agentIdentity.verificationMethodId,
+  "externally controlled updates must prove possession of the candidate resource key",
+);
+
+const externalToSelfCandidate = createRegistrationSubmissionFromIdentity(agentIdentity, {
+  packageVersion: "2.0.0",
+  manifestUrl: "https://example.org/skills/sdk-test-self-owned.json",
+});
+externalToSelfCandidate.didDocument.controller = agentIdentity.did;
+externalToSelfCandidate.didDocument.oanMetadata!.controllerDid = agentIdentity.did;
+externalToSelfCandidate.didDocument.oanMetadata!.publisherDid = agentIdentity.did;
+const externalToSelf = await finalizeRegistrationUpdateSubmissionWithProof(
+  externalToSelfCandidate,
+  {
+    currentState: {
+      didDocument: finalizedIdentitySubmission.didDocument,
+      packageVersion: finalizedIdentitySubmission.packageVersion,
+    },
+    currentAuthorityIdentity: subjectIdentity,
+    nextResourceIdentity: agentIdentity,
+    registrarDid: "did:oan:P9aBc:7YpQm9Kx2VnRb6Ts3WfHa4Cd5Ej8LgNz",
+  },
+);
+assert(
+  externalToSelf.controllerAuthorizationProof?.challenge.controllerDid === subjectIdentity.did,
+  "external-to-self transfer must still be authorized by the old external controller",
+);
+assert(
+  externalToSelf.didDocument.oanMetadata?.controllerDid === agentIdentity.did,
+  "external-to-self transfer must preserve the self-controlled candidate state",
+);
+
+const selfToExternalCandidate = createRegistrationSubmissionFromIdentity(selfControllerIdentity, {
+  packageVersion: "2.0.0",
+  manifestUrl: "https://example.org/skills/self-controlled-by-b.json",
+});
+selfToExternalCandidate.didDocument.controller = controllerIdentity.did;
+selfToExternalCandidate.didDocument.oanMetadata!.controllerDid = controllerIdentity.did;
+selfToExternalCandidate.didDocument.oanMetadata!.publisherDid = controllerIdentity.did;
+const selfToExternal = await finalizeRegistrationUpdateSubmissionWithProof(
+  selfToExternalCandidate,
+  {
+    currentState: {
+      didDocument: selfControllerSubmission.didDocument,
+      packageVersion: selfControllerSubmission.packageVersion,
+    },
+    currentAuthorityIdentity: selfControllerIdentity,
+    nextResourceIdentity: selfControllerIdentity,
+    registrarDid: "did:oan:P9aBc:7YpQm9Kx2VnRb6Ts3WfHa4Cd5Ej8LgNz",
+  },
+);
+assert(
+  !selfToExternal.controllerAuthorizationProof,
+  "self-to-external transfer must be authorized by the old resource subject proof",
+);
+assert(
+  selfToExternal.didDocument.oanMetadata?.controllerDid === controllerIdentity.did,
+  "self-to-external transfer must retain the next controller declaration",
+);
+
+let wrongCurrentAuthorityRejected = false;
+try {
+  await finalizeRegistrationUpdateSubmissionWithProof(
+    createRegistrationSubmissionFromIdentity(agentIdentity, {
+      packageVersion: "2.0.0",
+    }),
+    {
+      currentState: {
+        didDocument: finalizedIdentitySubmission.didDocument,
+        packageVersion: finalizedIdentitySubmission.packageVersion,
+      },
+      currentAuthorityIdentity: controllerIdentity,
+      nextResourceIdentity: agentIdentity,
+      registrarDid: "did:oan:P9aBc:7YpQm9Kx2VnRb6Ts3WfHa4Cd5Ej8LgNz",
+    },
+  );
+} catch (error) {
+  wrongCurrentAuthorityRejected =
+    error instanceof Error && error.message === "current_authority_identity_mismatch";
+}
+assert(wrongCurrentAuthorityRejected, "SDK must reject an identity that is not the current authority");
+
+const rotatedSelfIdentity = await createAgentIdentity(
+  "Self Controlled Skill Rotated",
+  "skill",
+  undefined,
+  {
+    registrarDid: "did:oan:P9aBc:7YpQm9Kx2VnRb6Ts3WfHa4Cd5Ej8LgNz",
+    did: selfControllerIdentity.did,
+    manifestUrl: "https://example.org/skills/self-controlled-v2.json",
+  },
+);
+const selfRotationCandidate = createRegistrationSubmissionFromIdentity(rotatedSelfIdentity, {
+  packageVersion: "2.0.0",
+  manifestUrl: "https://example.org/skills/self-controlled-v2.json",
+});
+const finalizedSelfRotation = await finalizeRegistrationUpdateSubmissionWithProof(
+  selfRotationCandidate,
+  {
+    currentState: {
+      didDocument: selfControllerSubmission.didDocument,
+      packageVersion: selfControllerSubmission.packageVersion,
+    },
+    currentAuthorityIdentity: selfControllerIdentity,
+    nextResourceIdentity: rotatedSelfIdentity,
+    registrarDid: "did:oan:P9aBc:7YpQm9Kx2VnRb6Ts3WfHa4Cd5Ej8LgNz",
+  },
+);
+assert(
+  !finalizedSelfRotation.controllerAuthorizationProof,
+  "self-controlled key rotation must not invent an external controller proof",
+);
+const selfRotationSubjectProof = finalizedSelfRotation.subjectControlProof!;
+const oldKeyVerifiedRotation = await globalThis.crypto.subtle.verify(
+  { name: "Ed25519" },
+  await globalThis.crypto.subtle.importKey(
+    "jwk",
+    selfControllerIdentity.publicKeyJwk as JsonWebKey,
+    { name: "Ed25519" },
+    false,
+    ["verify"],
+  ),
+  base58MultibaseToBytes(selfRotationSubjectProof.proof.proofValue).buffer as ArrayBuffer,
+  new TextEncoder().encode(testCanonicalJson(selfRotationSubjectProof.challenge)),
+);
+assert(oldKeyVerifiedRotation, "self-controlled key rotation must be authorized by the old key");
+assert(
+  finalizedSelfRotation.didDocument.verificationMethod?.[0]?.publicKeyJwk?.x ===
+    rotatedSelfIdentity.publicKeyJwk.x,
+  "the candidate DID document must publish the rotated resource key",
 );
 const mismatchedSubmission = createRegistrationSubmissionFromIdentity(agentIdentity, {
   manifestUrl: "https://example.org/skills/sdk-test.json",

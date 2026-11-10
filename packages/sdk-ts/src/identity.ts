@@ -159,6 +159,20 @@ export interface RegistrationProofOptions extends ControllerAuthorizationProofOp
   resourceIdentity: OanIdentityRecord;
 }
 
+export interface CurrentRegistrationState {
+  didDocument: DidDocument;
+  packageVersion: string;
+}
+
+export interface RegistrationUpdateProofOptions {
+  currentState: CurrentRegistrationState;
+  currentAuthorityIdentity: OanIdentityRecord;
+  nextResourceIdentity: OanIdentityRecord;
+  registrarDid: string;
+  ttlMs?: number;
+  now?: Date;
+}
+
 const BASE58_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 
 export async function createOanIdentityRecord(
@@ -398,7 +412,6 @@ export async function attachControllerAuthorizationProof(
   // A registered OAN resource may act as a controller.  Do not narrow this
   // to the controller resource type: the protocol permits a resource DID to
   // hold update/registration authority for another resource.
-  validateOanIdentityRecord(options.controllerIdentity);
   if (parseRoutingCodeFromDid(submission.resourceDid) !== routingCodeFromDid(options.registrarDid)) {
     throw new Error("routing_code_registrar_mismatch");
   }
@@ -417,16 +430,28 @@ export async function attachControllerAuthorizationProof(
   if (!controllerDid) throw new Error("external_controller_metadata_required");
   if (controllerDid !== options.controllerIdentity.did) throw new Error("controller_identity_mismatch");
   if (declaredControllerDid !== controllerDid) throw new Error("controller_declaration_mismatch");
-  if (controllerDid !== options.controllerIdentity.did) {
-    throw new Error("controller_identity_mismatch");
+  return attachControllerAuthorizationProofByAuthority(submission, options.controllerIdentity, options);
+}
+
+async function attachControllerAuthorizationProofByAuthority(
+  submission: ResourceRegistrationSubmission,
+  authorityIdentity: OanIdentityRecord,
+  options: Pick<ControllerAuthorizationProofOptions, "registrarDid" | "ttlMs" | "now">,
+): Promise<ResourceRegistrationSubmission> {
+  validateOanIdentityRecord(authorityIdentity);
+  if (parseRoutingCodeFromDid(submission.resourceDid) !== routingCodeFromDid(options.registrarDid)) {
+    throw new Error("routing_code_registrar_mismatch");
+  }
+  if (!submission.didDocumentHash || !submission.metadataHash) {
+    throw new Error("missing_hashes_for_controller_authorization");
   }
   const now = options.now ?? new Date();
   const verificationMethod =
-    options.controllerIdentity.verificationMethodId || `${options.controllerIdentity.did}#key-1`;
+    authorityIdentity.verificationMethodId || `${authorityIdentity.did}#key-1`;
   const challenge = {
     challengeId: `controller-auth-${now.getTime().toString(36)}-${randomBase58(8)}`,
     resourceDid: submission.resourceDid,
-    controllerDid,
+    controllerDid: authorityIdentity.did,
     publisherDid: submission.didDocument.oanMetadata?.publisherDid,
     didDocumentHash: submission.didDocumentHash,
     metadataHash: submission.metadataHash,
@@ -437,16 +462,109 @@ export async function attachControllerAuthorizationProof(
     issuedAt: now.toISOString(),
     expiresAt: new Date(now.getTime() + (options.ttlMs ?? 5 * 60 * 1000)).toISOString(),
   };
-  const proof = await signDataIntegrityProof(challenge, options.controllerIdentity, "capabilityInvocation");
+  const proof = await signDataIntegrityProof(challenge, authorityIdentity, "capabilityInvocation");
   // Registrar binds the creator as well as the verification method.
   proof.creator = verificationMethod;
   const bundle: ControllerAuthorizationProofBundle = {
     challenge,
-    controllerDidDocument: sanitizeControllerDidDocument(options.controllerIdentity),
+    controllerDidDocument: sanitizeControllerDidDocument(authorityIdentity),
     proof,
   };
   submission.controllerAuthorizationProof = bundle;
   return submission;
+}
+
+export async function finalizeRegistrationUpdateSubmissionWithProof(
+  submission: ResourceRegistrationSubmission,
+  options: RegistrationUpdateProofOptions,
+): Promise<ResourceRegistrationSubmission> {
+  const { currentState, currentAuthorityIdentity, nextResourceIdentity } = options;
+  if (currentState.didDocument.id !== submission.resourceDid) {
+    throw new Error("current_state_resource_mismatch");
+  }
+  if (!currentState.packageVersion) throw new Error("current_state_version_missing");
+  if (nextResourceIdentity.did !== submission.resourceDid) {
+    throw new Error("resource_identity_mismatch");
+  }
+  const currentControllerDid = singleControllerDid(currentState.didDocument);
+  if (currentAuthorityIdentity.did !== currentControllerDid) {
+    throw new Error("current_authority_identity_mismatch");
+  }
+  const nextControllerDid = singleControllerDid(submission.didDocument);
+  const metadataControllerDid = submission.didDocument.oanMetadata?.controllerDid;
+  if (metadataControllerDid && metadataControllerDid !== nextControllerDid) {
+    throw new Error("controller_declaration_mismatch");
+  }
+  if (nextControllerDid !== submission.resourceDid && !metadataControllerDid) {
+    throw new Error("external_controller_metadata_required");
+  }
+  const packageInfo = {
+    ...(submission.didDocument.oanMetadata?.packageInfo ?? {}),
+    version: submission.packageVersion,
+    previousVersion: currentState.packageVersion,
+  };
+  submission.didDocument.oanMetadata = {
+    ...(submission.didDocument.oanMetadata ?? {
+      subjectType: submission.resourceType,
+      resourceType: submission.resourceType,
+    }),
+    packageInfo,
+  };
+  const hashAlgorithm = submission.hashAlgorithm || "sha256";
+  submission.didDocument = await signDidDocumentProof(
+    submission.didDocument,
+    nextResourceIdentity,
+  );
+  submission.didDocumentHash =
+    `${hashAlgorithm}:${await hashDidDocumentWithProof(submission.didDocument)}`;
+  const now = options.now ?? new Date();
+  const currentIsSelfControlled = currentControllerDid === submission.resourceDid;
+  const subjectAuthority = currentIsSelfControlled
+    ? currentAuthorityIdentity
+    : nextResourceIdentity;
+  const subjectVerificationMethod =
+    subjectAuthority.verificationMethodId || `${subjectAuthority.did}#key-1`;
+  const subjectChallenge: DidControlChallenge = {
+    challengeId: `subject-control-${now.getTime().toString(36)}-${randomBase58(8)}`,
+    draftId: `resource-draft-${now.getTime().toString(36)}-${randomBase58(8)}`,
+    subjectDid: submission.resourceDid,
+    didDocumentHash: submission.didDocumentHash,
+    registrarDid: options.registrarDid,
+    purpose: "resource-registration",
+    verificationMethod: subjectVerificationMethod,
+    nonce: randomBase58(24),
+    issuedAt: now.toISOString(),
+    expiresAt: new Date(now.getTime() + (options.ttlMs ?? 5 * 60 * 1000)).toISOString(),
+  };
+  const subjectProof = await signDataIntegrityProof(
+    subjectChallenge,
+    subjectAuthority,
+    "assertionMethod",
+  );
+  submission.subjectControlProof = {
+    challenge: subjectChallenge,
+    proof: subjectProof,
+    verifiedAt: now.toISOString(),
+    verifiedVerificationMethod: subjectVerificationMethod,
+  };
+  submission.packageHash =
+    `${hashAlgorithm}:${await hashRegistrationPackageBinding(submission)}`;
+  if (currentIsSelfControlled) {
+    delete submission.controllerAuthorizationProof;
+    return submission;
+  }
+  return attachControllerAuthorizationProofByAuthority(
+    submission,
+    currentAuthorityIdentity,
+    options,
+  );
+}
+
+function singleControllerDid(document: DidDocument): string {
+  const controller = document.controller;
+  if (typeof controller === "string") return controller;
+  if (Array.isArray(controller) && controller.length === 1) return controller[0];
+  throw new Error("invalid_controller_declaration");
 }
 
 export async function finalizeRegistrationSubmissionWithProof(

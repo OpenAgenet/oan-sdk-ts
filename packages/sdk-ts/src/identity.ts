@@ -777,6 +777,7 @@ async function signDataIntegrityProof(
   );
   return {
     type: "Ed25519Signature2020",
+    creator: record.verificationMethodId,
     created: new Date().toISOString(),
     proofPurpose,
     proofValue: `z${base58Encode(new Uint8Array(signature))}`,

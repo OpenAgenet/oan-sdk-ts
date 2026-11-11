@@ -48,6 +48,8 @@ for (const type of ["controller", "skill", "agent_service", "mcp_server", "tool_
     assert.equal(signed.didDocumentHash, "sha256:" + createHash("sha256").update(canonicalJson(signed.didDocument)).digest("hex"));
     assert.equal(signed.didDocumentHash, "sha256:" + await hashDidDocumentWithProof(signed.didDocument));
     assert.equal(signed.subjectControlProof?.challenge.didDocumentHash, signed.didDocumentHash);
+    assert.equal(signed.subjectControlProof?.proof.creator, identity.verificationMethodId);
+    assert.equal(signed.subjectControlProof?.proof.verificationMethod, identity.verificationMethodId);
     assert.equal(signed.didDocument.oanMetadata?.packageInfo?.metadataHash, signed.metadataHash);
     assert.equal(signed.controllerAuthorizationProof, undefined);
     assert.equal(signed.didDocument.proof?.creator, undefined, "ordinary DID proof profile stays unchanged");

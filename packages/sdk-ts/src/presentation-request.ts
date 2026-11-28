@@ -5,17 +5,25 @@
 
 import {
   OAN_VP_REQUEST_PROFILE_V1,
+  OAN_PRESENTATION_REQUEST_SIGNATURE_V1,
+  OAN_EDDSA_JCS_2026,
+  OAN_SM2_SM3_JCS_2026,
   OanVpError,
   type OanCredentialRequirement,
   type OanCredentialRequirementItem,
   type OanPresentationRequest,
   type OanRequestBinding,
+  type OanSignedPresentationRequest,
 } from "../../protocol-types/src/presentation.js";
+import type { OanSigner } from "../../protocol-types/src/signer.js";
+import { INFRASTRUCTURE_ADMISSION_REQUEST_BINDING_PROFILE } from "../../protocol-types/src/infrastructure-admission.js";
 import { canonicalJson } from "./index.js";
+import { cryptosuiteForSigner, signPreparedMultibase, verifyPreparedMultibase } from "./presentation-crypto.js";
 import { parseJsonWithoutDuplicateKeys } from "./strict-json.js";
 
 export const DEFAULT_PRESENTATION_REQUEST_LIFETIME_MS = 60_000;
 export const MAX_PRESENTATION_REQUEST_BYTES = 65_536;
+export const MAX_SIGNED_PRESENTATION_REQUEST_BYTES = 131_072;
 export const MAX_CREDENTIAL_REQUIREMENTS = 32;
 export const MAX_REQUIRED_CLAIMS = 64;
 
@@ -84,6 +92,80 @@ export function parsePresentationRequestJson(input: string): OanPresentationRequ
   }
 }
 
+export async function signPresentationRequest(
+  request: OanPresentationRequest,
+  signer: OanSigner,
+): Promise<OanSignedPresentationRequest> {
+  validatePresentationRequest(request);
+  if (!signer.keyId.startsWith(`${request.verifier}#`)) throw new OanVpError("vp_malformed");
+  const proofValue = await signPreparedMultibase(signer, presentationRequestSignatureInput(request));
+  return {
+    request,
+    signature: {
+      type: "DataIntegrityProof",
+      cryptosuite: cryptosuiteForSigner(signer),
+      verificationMethod: signer.keyId,
+      proofPurpose: "authentication",
+      proofValue,
+    },
+  };
+}
+
+export async function verifySignedPresentationRequest(
+  signed: OanSignedPresentationRequest,
+  publicKeyJwk: Record<string, unknown>,
+): Promise<void> {
+  validateSignedPresentationRequestShape(signed);
+  if (!await verifyPreparedMultibase(
+    signed.signature.cryptosuite,
+    presentationRequestSignatureInput(signed.request),
+    signed.signature.proofValue,
+    publicKeyJwk,
+  )) throw new OanVpError("vp_request_signature_invalid");
+}
+
+export function parseSignedPresentationRequestJson(input: string): OanSignedPresentationRequest {
+  try {
+    if (new TextEncoder().encode(input).length > MAX_SIGNED_PRESENTATION_REQUEST_BYTES) {
+      throw new OanVpError("vp_too_large");
+    }
+    const value = parseJsonWithoutDuplicateKeys(input);
+    if (!isRecord(value) || Object.keys(value).some(key => !["request", "signature"].includes(key))) {
+      throw new OanVpError("vp_malformed");
+    }
+    const signed = value as unknown as OanSignedPresentationRequest;
+    validateSignedPresentationRequestShape(signed);
+    return signed;
+  } catch (error) {
+    if (error instanceof OanVpError) throw error;
+    throw new OanVpError("vp_malformed");
+  }
+}
+
+export function presentationRequestSignatureInput(request: OanPresentationRequest): Uint8Array {
+  validatePresentationRequest(request);
+  return new TextEncoder().encode(canonicalJson({
+    profile: OAN_PRESENTATION_REQUEST_SIGNATURE_V1,
+    request,
+  }));
+}
+
+function validateSignedPresentationRequestShape(signed: OanSignedPresentationRequest): void {
+  if (!isRecord(signed) || !isRecord(signed.signature)) throw new OanVpError("vp_malformed");
+  validatePresentationRequest(signed.request);
+  const proof = signed.signature;
+  if (Object.keys(proof).some(key => !["type", "cryptosuite", "verificationMethod", "proofPurpose", "proofValue"].includes(key))
+    || proof.type !== "DataIntegrityProof"
+    || ![OAN_EDDSA_JCS_2026, OAN_SM2_SM3_JCS_2026].includes(proof.cryptosuite)
+    || proof.proofPurpose !== "authentication"
+    || !proof.verificationMethod.startsWith(`${signed.request.verifier}#`)
+    || !bounded(proof.verificationMethod, 1, 1024)
+    || !bounded(proof.proofValue, 2, 1024)
+    || !/^z[1-9A-HJ-NP-Za-km-z]+$/.test(proof.proofValue)) {
+    throw new OanVpError("vp_request_signature_invalid");
+  }
+}
+
 export function validatePresentationRequest(request: OanPresentationRequest): void {
   if (request.profile !== OAN_VP_REQUEST_PROFILE_V1) throw new OanVpError("vp_profile_unsupported");
   if (!bounded(request.requestId, 1, 256) || !bounded(request.verifier, 1, 512)
@@ -107,7 +189,17 @@ export function validatePresentationRequest(request: OanPresentationRequest): vo
     throw new OanVpError("vp_malformed");
   }
   for (const requirement of [...request.requiredCredentials, ...request.optionalCredentials]) validateRequirementItem(requirement);
-  if (request.requestBinding) validateRequestBinding(request.requestBinding);
+  if (request.requestBinding) {
+    validateRequestBinding(request.requestBinding, request.expectedHolder);
+    if (request.requestBinding.infrastructureAdmission !== undefined
+      && (request.protocol !== "oan-infrastructure-admission" || request.protocolVersion !== "1.0"
+        || !([["infrastructure-node-admission", "infrastructure.admission.establish"], ["infrastructure-node-reauthentication", "infrastructure.admission.refresh"]]
+          .some(([purpose, operation]) => request.purpose === purpose && request.operation === operation))
+        || normalizeAdmissionDomain(request.domain) !== request.domain
+        || normalizeAdmissionEndpoint(request.requestBinding.target) !== request.requestBinding.target)) {
+      throw new OanVpError("vp_malformed");
+    }
+  }
 }
 
 export async function requestBindingDigest(binding: OanRequestBinding | undefined): Promise<string | undefined> {
@@ -208,8 +300,8 @@ function validateRequirement(requirement: OanCredentialRequirement): void {
   }
 }
 
-function validateRequestBinding(binding: OanRequestBinding): void {
-  const allowed = new Set(["httpMethod", "target", "contentType", "businessPayloadDigest", "serviceRef"]);
+function validateRequestBinding(binding: OanRequestBinding, expectedHolder?: string): void {
+  const allowed = new Set(["httpMethod", "target", "contentType", "businessPayloadDigest", "serviceRef", "infrastructureAdmission"]);
   if (!isRecord(binding) || Object.keys(binding).some(key => !allowed.has(key))
     || !bounded(binding.target, 1, 4096)
     || !bounded(binding.serviceRef, 1, 1024)
@@ -218,12 +310,58 @@ function validateRequestBinding(binding: OanRequestBinding): void {
     || (binding.businessPayloadDigest !== undefined && !/^sha256:[0-9a-fA-F]{64}$/.test(binding.businessPayloadDigest))) {
     throw new OanVpError("vp_malformed");
   }
+  if (binding.infrastructureAdmission !== undefined) {
+    const value = binding.infrastructureAdmission;
+    const keys = ["profile", "instanceId", "bootId", "verificationMethodId", "role", "challengeRequestDigest", "vpCryptosuite", "credentialCryptosuites", "maxPresentationBytes", "maxCredentials"];
+    if (!isRecord(value) || Object.keys(value).length !== keys.length || Object.keys(value).some(key => !keys.includes(key))
+      || value.profile !== INFRASTRUCTURE_ADMISSION_REQUEST_BINDING_PROFILE
+      || !bounded(value.instanceId, 1, 256) || !bounded(value.bootId, 16, 256)
+      || !bounded(value.verificationMethodId, 1, 1024)
+      || !value.verificationMethodId.includes("#") || value.verificationMethodId.endsWith("#")
+      || (expectedHolder !== undefined && !value.verificationMethodId.startsWith(`${expectedHolder}#`))
+      || !["registrar", "discovery", "vc_issuer"].includes(value.role)
+      || !/^sha256:[0-9a-f]{64}$/.test(value.challengeRequestDigest)
+      || ![OAN_EDDSA_JCS_2026, OAN_SM2_SM3_JCS_2026].includes(value.vpCryptosuite)
+      || !Array.isArray(value.credentialCryptosuites) || value.credentialCryptosuites.length === 0
+      || value.credentialCryptosuites.length > 64 || new Set(value.credentialCryptosuites).size !== value.credentialCryptosuites.length
+      || value.credentialCryptosuites.some(suite => ![OAN_EDDSA_JCS_2026, OAN_SM2_SM3_JCS_2026].includes(suite))
+      || !Number.isSafeInteger(value.maxPresentationBytes) || value.maxPresentationBytes <= 0 || value.maxPresentationBytes > 16 * 1024 * 1024
+      || !Number.isSafeInteger(value.maxCredentials) || value.maxCredentials <= 0 || value.maxCredentials > 256) {
+      throw new OanVpError("vp_malformed");
+    }
+  }
 }
 
 function isRestrictedJsonPointer(pointer: string): boolean {
   return pointer.startsWith("/") && new TextEncoder().encode(pointer).length <= 512
     && pointer.split("/").slice(1).every(segment => segment.length > 0
       && !segment.includes("*") && !segment.includes("..") && /^(?:[^~]|~[01])*$/.test(segment));
+}
+
+function normalizeAdmissionDomain(input: string): string {
+  let url: URL;
+  try { url = new URL(input.includes("://") ? input : `https://${input}`); } catch { throw new OanVpError("vp_malformed"); }
+  if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash
+    || (url.pathname !== "" && url.pathname !== "/")) throw new OanVpError("vp_malformed");
+  const host = url.hostname.toLowerCase().replace(/\.$/, "");
+  if (!host) throw new OanVpError("vp_malformed");
+  return url.port && url.port !== "443" ? `${host}:${url.port}` : host;
+}
+
+function normalizeAdmissionEndpoint(input: string): string {
+  const lower = input.toLowerCase();
+  if (lower.includes("/../") || lower.endsWith("/..") || lower.includes("/./")
+    || lower.endsWith("/.") || lower.includes("%2e")) throw new OanVpError("vp_malformed");
+  let url: URL;
+  try { url = new URL(input); } catch { throw new OanVpError("vp_malformed"); }
+  if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash || !url.hostname) {
+    throw new OanVpError("vp_malformed");
+  }
+  url.hostname = url.hostname.toLowerCase().replace(/\.$/, "");
+  if (!url.hostname) throw new OanVpError("vp_malformed");
+  if (url.port === "443") url.port = "";
+  if (!url.pathname) url.pathname = "/";
+  return url.toString();
 }
 
 function parseTime(value: string): number {

@@ -6,9 +6,17 @@
 /** Trusted SDK/Runtime interface. Never expose this byte-signing API as an agent tool. */
 export interface OanSigner {
   readonly keyId: string;
-  readonly algorithm: "Ed25519";
+  readonly algorithm: "Ed25519" | "SM2";
   publicKey(): Promise<Record<string, unknown>>;
   signPreparedInput(input: Uint8Array): Promise<Uint8Array>;
+}
+
+export interface OanSm2Jwk extends Record<string, unknown> {
+  kty: "EC";
+  crv: "SM2";
+  x: string;
+  y: string;
+  d?: string;
 }
 
 /** Compatibility adapter; the resulting signer never returns its private JWK. */
@@ -27,6 +35,37 @@ export async function createJwkOanSigner(
     async publicKey() { return { ...publicJwk }; },
     async signPreparedInput(input) {
       return new Uint8Array(await globalThis.crypto.subtle.sign("Ed25519", key, new Uint8Array(input)));
+    },
+  };
+}
+
+export async function createSm2JwkOanSigner(
+  keyId: string,
+  privateKeyJwk: OanSm2Jwk,
+): Promise<OanSigner> {
+  const { sm2 } = await import("sm-crypto");
+  const x = decodeBase64Url(privateKeyJwk.x, 32);
+  const y = decodeBase64Url(privateKeyJwk.y, 32);
+  const d = privateKeyJwk.d ? decodeBase64Url(privateKeyJwk.d, 32) : undefined;
+  if (privateKeyJwk.kty !== "EC" || privateKeyJwk.crv !== "SM2" || !d) {
+    throw new Error("invalid_sm2_private_jwk");
+  }
+  const publicKey = `04${toHex(x)}${toHex(y)}`;
+  const privateKey = toHex(d);
+  return {
+    keyId,
+    algorithm: "SM2",
+    async publicKey() {
+      return { kty: "EC", crv: "SM2", x: privateKeyJwk.x, y: privateKeyJwk.y };
+    },
+    async signPreparedInput(input) {
+      const signature = sm2.doSignature(Array.from(input), privateKey, {
+        hash: true,
+        der: false,
+        publicKey,
+        userId: "1234567812345678",
+      });
+      return fromHex(signature, 64);
     },
   };
 }
@@ -52,4 +91,22 @@ export async function asDataIntegritySigner(signer: OanSigner, expectedKeyId: st
       return signature;
     },
   };
+}
+
+function decodeBase64Url(value: string, expectedLength: number): Uint8Array {
+  if (!/^[A-Za-z0-9_-]+$/.test(value)) throw new Error("invalid_sm2_jwk_encoding");
+  const bytes = new Uint8Array(Buffer.from(value, "base64url"));
+  if (bytes.length !== expectedLength) throw new Error("invalid_sm2_jwk_encoding");
+  return bytes;
+}
+
+function toHex(value: Uint8Array): string {
+  return Array.from(value, byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function fromHex(value: string, expectedLength: number): Uint8Array {
+  if (!/^[0-9a-f]+$/i.test(value) || value.length !== expectedLength * 2) {
+    throw new Error("invalid_sm2_signature");
+  }
+  return new Uint8Array(Buffer.from(value, "hex"));
 }

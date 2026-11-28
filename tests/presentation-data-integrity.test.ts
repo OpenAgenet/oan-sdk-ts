@@ -8,7 +8,9 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import type { OanPresentationRequest, OanVerifiablePresentation } from "../packages/protocol-types/src/presentation.js";
 import {
+  canonicalJson,
   verifyPresentationBindings,
+  verifyPreparedMultibase,
   verifyVerifiablePresentationProof,
 } from "../packages/sdk-ts/src/index.js";
 
@@ -48,12 +50,16 @@ test("unknown cryptosuite is rejected without fallback", async () => {
   await assert.rejects(verifyVerifiablePresentationProof(presentation, vector.key.publicKeyJwk), /vp_holder_proof_invalid/);
 });
 
-test("SM2 profile is explicit and not silently downgraded by the TypeScript verifier", async () => {
-  const vector = await fixture();
-  const presentation = structuredClone(vector.signedPresentation) as OanVerifiablePresentation;
-  presentation.proof!.cryptosuite = "oan-sm2-sm3-jcs-2026";
-  await assert.rejects(
-    verifyVerifiablePresentationProof(presentation, vector.key.publicKeyJwk),
-    /vp_holder_proof_invalid/,
-  );
+test("Rust SM2 fixture verifies with the TypeScript provider", async () => {
+  const vector = JSON.parse(await readFile(
+    new URL("../../oan-protocol-common/test-fixtures/vp/oan-vp-v1-sm2.json", import.meta.url),
+    "utf8",
+  ));
+  const input = new TextEncoder().encode(canonicalJson({
+    document: vector.document,
+    proofOptions: vector.proofOptions,
+  }));
+  assert.equal(await verifyPreparedMultibase(
+    "oan-sm2-sm3-jcs-2026", input, vector.proofValue, vector.publicKeyJwk,
+  ), true);
 });

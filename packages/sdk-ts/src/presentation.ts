@@ -3,7 +3,6 @@
 // Initial author: JINLIANG XU
 // Email: jlxufly@gmail.com
 
-import { decode as base58Decode, encode as base58Encode } from "base58-universal";
 import {
   OAN_EDDSA_JCS_2026,
   OAN_SM2_SM3_JCS_2026,
@@ -19,6 +18,7 @@ import type { OanSigner } from "../../protocol-types/src/signer.js";
 import { canonicalJson } from "./index.js";
 import { requestBindingDigest, validatePresentationRequest } from "./presentation-request.js";
 import { parseJsonWithoutDuplicateKeys } from "./strict-json.js";
+import { cryptosuiteForSigner, signPreparedMultibase, verifyPreparedMultibase } from "./presentation-crypto.js";
 
 export const MAX_PRESENTATION_BYTES = 1_048_576;
 export const MAX_PRESENTED_CREDENTIALS = 32;
@@ -88,15 +88,14 @@ export async function signVerifiablePresentation(options: {
   created: string;
 }): Promise<OanVerifiablePresentation> {
   if (options.presentation.proof) throw new OanVpError("vp_holder_proof_invalid");
-  if (options.signer.algorithm !== "Ed25519"
-    || !options.signer.keyId.startsWith(`${options.presentation.holder}#`)
+  if (!options.signer.keyId.startsWith(`${options.presentation.holder}#`)
     || options.created !== options.presentation.presentationContext.createdAt) {
     throw new OanVpError("vp_holder_proof_invalid");
   }
   await verifyPresentationBindingsInternal(options.presentation, options.request, false);
   const proofOptions = {
     type: "DataIntegrityProof" as const,
-    cryptosuite: OAN_EDDSA_JCS_2026,
+    cryptosuite: cryptosuiteForSigner(options.signer),
     created: options.created,
     verificationMethod: options.signer.keyId,
     proofPurpose: "authentication" as const,
@@ -104,14 +103,9 @@ export async function signVerifiablePresentation(options: {
     domain: options.request.domain,
   };
   const input = presentationSignatureInput(options.presentation, proofOptions);
-  const signature = new Uint8Array(await options.signer.signPreparedInput(input));
-  const publicJwk = await options.signer.publicKey();
-  if (signature.length !== 64 || "d" in publicJwk || !await verifyEd25519(input, signature, publicJwk)) {
-    throw new OanVpError("vp_holder_proof_invalid");
-  }
   return {
     ...structuredClone(options.presentation),
-    proof: { ...proofOptions, proofValue: `z${base58Encode(signature)}` },
+    proof: { ...proofOptions, proofValue: await signPreparedMultibase(options.signer, input) },
   };
 }
 
@@ -121,7 +115,7 @@ export async function verifyVerifiablePresentationProof(
 ): Promise<void> {
   await validateVerifiablePresentationStructure(presentation);
   const proof = presentation.proof;
-  if (!proof || proof.type !== "DataIntegrityProof" || proof.cryptosuite !== OAN_EDDSA_JCS_2026
+  if (!proof || proof.type !== "DataIntegrityProof"
     || proof.proofPurpose !== "authentication" || !proof.verificationMethod.startsWith(`${presentation.holder}#`)
     || proof.created !== presentation.presentationContext.createdAt
     || !proof.proofValue.startsWith("z")) {
@@ -130,13 +124,7 @@ export async function verifyVerifiablePresentationProof(
   const { proof: _proof, ...unsigned } = presentation;
   const { proofValue: _proofValue, ...proofOptions } = proof;
   const input = presentationSignatureInput(unsigned as OanVerifiablePresentation, proofOptions);
-  let signature: Uint8Array;
-  try {
-    signature = new Uint8Array(base58Decode(proof.proofValue.slice(1)));
-  } catch {
-    throw new OanVpError("vp_holder_proof_invalid");
-  }
-  if (signature.length !== 64 || !await verifyEd25519(input, signature, publicKeyJwk)) {
+  if (!await verifyPreparedMultibase(proof.cryptosuite, input, proof.proofValue, publicKeyJwk)) {
     throw new OanVpError("vp_holder_proof_invalid");
   }
 }
@@ -284,15 +272,6 @@ async function sha256Digest(value: unknown): Promise<string> {
   return `sha256:${Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("")}`;
 }
 
-async function verifyEd25519(input: Uint8Array, signature: Uint8Array, jwk: Record<string, unknown>): Promise<boolean> {
-  if (jwk.kty !== "OKP" || jwk.crv !== "Ed25519" || typeof jwk.x !== "string" || "d" in jwk) return false;
-  try {
-    const key = await crypto.subtle.importKey("jwk", jwk as JsonWebKey, "Ed25519", false, ["verify"]);
-    return crypto.subtle.verify("Ed25519", key, new Uint8Array(signature), new Uint8Array(input));
-  } catch {
-    return false;
-  }
-}
 
 function sameStrings(left: readonly string[], right: readonly string[]): boolean {
   return Array.isArray(left) && left.length === right.length && left.every((value, index) => value === right[index]);

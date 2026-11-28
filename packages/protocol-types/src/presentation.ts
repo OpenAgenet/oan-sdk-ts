@@ -3,6 +3,8 @@
 // Initial author: JINLIANG XU
 // Email: jlxufly@gmail.com
 
+import type { InfrastructureAdmissionRequestBinding } from "./infrastructure-admission.js";
+
 export const OAN_VP_REQUEST_PROFILE_V1 = "oan-vp-request-v1" as const;
 export const OAN_VP_PROFILE_V1 = "oan-vp-v1" as const;
 export const OAN_VP_CONTEXTS_V1 = [
@@ -12,9 +14,11 @@ export const OAN_VP_CONTEXTS_V1 = [
 export const OAN_VP_TYPES_V1 = ["VerifiablePresentation", "OanAgentPresentation"] as const;
 export const OAN_EDDSA_JCS_2026 = "oan-eddsa-jcs-2026" as const;
 export const OAN_SM2_SM3_JCS_2026 = "oan-sm2-sm3-jcs-2026" as const;
+export const OAN_PRESENTATION_REQUEST_SIGNATURE_V1 = "oan-presentation-request-signature-v1" as const;
 
 export const OAN_VP_ERROR_CODES = [
   "vp_malformed", "vp_profile_unsupported", "vp_request_unknown", "vp_request_expired",
+  "vp_request_signature_invalid",
   "vp_challenge_mismatch", "vp_replay_detected", "vp_audience_mismatch", "vp_session_mismatch",
   "vp_request_binding_mismatch", "vp_holder_proof_invalid", "vp_holder_key_version_unknown",
   "vp_holder_relationship_invalid", "vp_credential_missing", "vp_credential_invalid",
@@ -50,6 +54,7 @@ export interface OanRequestBinding {
   contentType?: string;
   businessPayloadDigest?: string;
   serviceRef: string;
+  infrastructureAdmission?: InfrastructureAdmissionRequestBinding;
 }
 
 export interface OanPresentationRequest {
@@ -70,6 +75,19 @@ export interface OanPresentationRequest {
   requiredCredentials: OanCredentialRequirementItem[];
   optionalCredentials: OanCredentialRequirementItem[];
   requestBinding?: OanRequestBinding;
+}
+
+export interface OanPresentationRequestProof {
+  type: "DataIntegrityProof";
+  cryptosuite: typeof OAN_EDDSA_JCS_2026 | typeof OAN_SM2_SM3_JCS_2026;
+  verificationMethod: string;
+  proofPurpose: "authentication";
+  proofValue: string;
+}
+
+export interface OanSignedPresentationRequest {
+  request: OanPresentationRequest;
+  signature: OanPresentationRequestProof;
 }
 
 export interface OanPresentationContext {

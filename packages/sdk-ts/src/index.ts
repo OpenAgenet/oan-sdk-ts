@@ -768,7 +768,9 @@ function uniqueStrings(values: string[]): string[] {
 
 export * from "./did-oan.js";
 export * from "./identity.js";
+export * from "./infrastructure-admission.js";
 export * from "./presentation-request.js";
+export * from "./presentation-crypto.js";
 export * from "./presentation.js";
 export * from "./credential-policy.js";
 export * from "./credential-representation.js";

@@ -31,7 +31,8 @@ npm install @openagenet/oan-sdk-ts
   lifecycle observation helpers.
 - `packages/sdk-ts`: SDK core helpers for DID shape checks, resource package
   binding checks, exact-version checks, lifecycle checks, and artifact reference
-  extraction.
+  extraction, plus OAN VP Profile v1 Presentation Request and complete-VC
+  presentation helpers.
 - `packages/governance-ts`: governance-facing SDK helpers built around current
   trust-indexer read APIs and future chain-governance integration.
 
@@ -146,6 +147,24 @@ The package exposes these stable entry points:
 - `@openagenet/oan-sdk-ts/governance` — governance and trust-indexer helpers
 - `@openagenet/oan-sdk-ts/protocol-types` — shared protocol types
 - `@openagenet/oan-sdk-ts/identity-store-node` — Node.js identity-store persistence helpers
+
+The VP helpers expose typed Presentation Request creation, complete-credential
+VP construction, signer-driven Ed25519 holder proofs, deterministic binding
+checks, explicit AND/`oneOf` credential-requirement evaluation, policy metadata
+and delegation-chain validation. Production callers create signed output with
+`createVerifiablePresentation({ signer, ... })`; the exported
+`createUnsignedPresentationPayload()` helper exists for deterministic internal
+construction and tests, and its output is rejected by the production parser.
+Presentation Request signing is deliberately left to the purpose-constrained
+Runtime/session entry point introduced by the next implementation step rather
+than exposed as an unrestricted SDK signing callback. The legacy
+`MinimalVerifiablePresentation` remains available only as a low-level parsing
+compatibility type and is not accepted as a production-verified VP. Private
+keys are supplied through the existing trusted signer interface; the SDK does
+not become a credential wallet. Existing OAN-native VC bytes must be preserved
+and passed through an explicit representation adapter for reissuance or
+enveloping; fields are never silently rewritten into VCDM v2. VP v1 does not
+implement selective disclosure.
 
 Identity creation and registration-material helpers generate the DID Document,
 OAN Identity record and signed registration material locally. Private keys stay

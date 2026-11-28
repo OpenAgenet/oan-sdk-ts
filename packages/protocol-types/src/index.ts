@@ -12,6 +12,7 @@ import { decode as base64urlDecode } from "base64url-universal";
 import { asDataIntegritySigner, type OanSigner } from "./signer.js";
 
 export * from "./identity-runtime.js";
+export * from "./presentation.js";
 
 export type SubjectType =
   | "agent_instance" | "agent_product" | "agent_service" | "skill" | "mcp_server" | "tool_api"

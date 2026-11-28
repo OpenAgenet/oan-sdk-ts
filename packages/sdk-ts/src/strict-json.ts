@@ -1,6 +1,8 @@
 // Copyright (c) 2026 OpenAgenet contributors
+//
+// Initial author: JINLIANG XU
+// Email: jlxufly@gmail.com
 
-/** Parse JSON while rejecting duplicate object keys before JSON.parse can erase them. */
 export function parseJsonWithoutDuplicateKeys(input: string): unknown {
   const parser = new DuplicateKeyParser(input);
   parser.parseValue();

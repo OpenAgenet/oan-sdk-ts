@@ -69,7 +69,6 @@ export interface CreateVerifiablePresentationOptions extends CreateUnsignedPrese
   signer: OanSigner;
 }
 
-/** Production creation path: it never returns a VP without a holder proof. */
 export async function createVerifiablePresentation(
   options: CreateVerifiablePresentationOptions,
 ): Promise<OanVerifiablePresentation> {

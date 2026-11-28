@@ -1,4 +1,7 @@
 // Copyright (c) 2026 OpenAgenet contributors
+//
+// Initial author: JINLIANG XU
+// Email: jlxufly@gmail.com
 
 import { OanVpError } from "../../protocol-types/src/presentation.js";
 import { MAX_PRESENTATION_BYTES } from "./presentation.js";

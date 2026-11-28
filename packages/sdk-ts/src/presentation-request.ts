@@ -123,11 +123,6 @@ export async function presentationRequestDigest(request: OanPresentationRequest)
   return `sha256:${Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("")}`;
 }
 
-/**
- * Evaluates deterministic request predicates only. Proof, status and local
- * issuer-trust checks remain the caller's responsibility. A credential may
- * satisfy at most one top-level required item in Profile v1.
- */
 export function requiredCredentialsSatisfied(
   request: OanPresentationRequest,
   credentials: Record<string, unknown>[],

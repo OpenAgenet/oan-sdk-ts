@@ -255,7 +255,9 @@ function validateGrant(value: Record<string, unknown>): void {
     || !nonNegativeInteger(value.admissionEpoch) || !orderedTimes(value.issuedAt, value.reauthenticateAfter)
     || !orderedTimes(value.reauthenticateAfter, value.expiresAt)) throw new Error("admission_request_malformed");
   const issuerScope = validStrings(value.authorizedCredentialTypes)
-    && (value.authorizedCredentialTypes as string[]).every(item => item === item.trim() && Buffer.byteLength(item, "utf8") <= 256)
+    && (value.authorizedCredentialTypes as string[]).every((item, index, values) => item === item.trim()
+      && Buffer.byteLength(item, "utf8") <= 256
+      && (index === 0 || values[index - 1] < item))
     && isNormalizedEndpoint(value.credentialStatusEndpoint);
   const operations = value.allowedOperations as InfrastructureOperation[];
   const operationsMatchRole = operations.every(operation => (

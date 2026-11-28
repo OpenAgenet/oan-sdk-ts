@@ -242,10 +242,10 @@ test("VC Issuer grants require governance scope and a matching status endpoint",
   await verifyInfrastructureAdmissionDocument(grant, publicJwk as Record<string, unknown>);
   assertVcIssuerGrantScope(grant, ["OANAuditResultCredential", "OANQualificationCredential"]);
   assertVcIssuerGrantScope(grant, ["OANQualificationCredential"]);
-  assert.match(await vcIssuerAuthorizationPolicyDigest({
+  assert.equal(await vcIssuerAuthorizationPolicyDigest({
     authorizedCredentialTypes: ["OANAuditResultCredential", "OANQualificationCredential"],
     credentialStatusEndpoint: "https://issuer.example/credentials/status",
-  }), /^sha256:[0-9a-f]{64}$/);
+  }), "sha256:3f5d6b7a32595777ed8dad88b7b4e77dfcb5a8da73d424a87b2ff7b7e43ba61d");
   await assert.rejects(() => vcIssuerAuthorizationPolicyDigest({
     authorizedCredentialTypes: ["OANQualificationCredential", "OANAuditResultCredential"],
     credentialStatusEndpoint: "https://issuer.example/credentials/status",
@@ -266,6 +266,9 @@ test("VC Issuer grants require governance scope and a matching status endpoint",
   })), /admission_role_scope_mismatch/);
   assert.throws(() => parseInfrastructureAdmissionJson(JSON.stringify({
     ...grant, authorizedCredentialTypes: ["OANAuditResultCredential", "OANAuditResultCredential"],
+  })), /admission_role_scope_mismatch/);
+  assert.throws(() => parseInfrastructureAdmissionJson(JSON.stringify({
+    ...grant, authorizedCredentialTypes: ["OANQualificationCredential", "OANAuditResultCredential"],
   })), /admission_role_scope_mismatch/);
 });
 

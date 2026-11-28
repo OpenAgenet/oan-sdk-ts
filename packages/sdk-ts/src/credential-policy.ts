@@ -60,6 +60,7 @@ export function builtinCredentialPolicy(credentialType: string): CredentialTypeP
   };
   switch (credentialType) {
     case "OANInfrastructureAuthorizationCredential":
+    case "OANVCIssuerAuthorizationCredential":
       return { ...common, issuerAuthorization: "both", requireStatus: true, holderRelationship: "subject_controller_or_delegated", purposes: ["infrastructure-admission"] };
     case "OANResourceRegistrationCredential":
       return { ...common, issuerAuthorization: "current", requireStatus: true, holderRelationship: "subject_or_controller", purposes: ["protected-resource-invocation"] };

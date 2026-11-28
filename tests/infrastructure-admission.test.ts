@@ -22,13 +22,17 @@ import {
 } from "../packages/sdk-ts/src/presentation-request.js";
 import {
   infrastructureAdmissionDigest,
+  assertVcIssuerGrantScope,
   negotiateInfrastructureCapabilities,
   normalizeInfrastructureDomain,
   normalizeInfrastructureHttpsEndpoint,
   parseInfrastructureAdmissionJson,
   signInfrastructureAdmissionDocument,
   verifyInfrastructureAdmissionDocument,
+  validateVcIssuerAuthorizationCredentialShape,
+  vcIssuerAuthorizationPolicyDigest,
 } from "../packages/sdk-ts/src/infrastructure-admission.js";
+import type { OanVcIssuerAuthorizationCredential } from "../packages/protocol-types/src/index.js";
 import type {
   InfrastructureAdmissionBinding,
   InfrastructureAdmissionCapabilities,
@@ -216,6 +220,114 @@ test("grant normalization, signature, digest, and negotiation are deterministic"
   assert.throws(() => parseInfrastructureAdmissionJson(JSON.stringify({
     ...grant, authorizedDomains: Array.from({ length: 65 }, (_, index) => `domain-${index}.example.com`),
   })), /admission_request_malformed/);
+});
+
+test("VC Issuer grants require governance scope and a matching status endpoint", async () => {
+  const pair = await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"]);
+  const privateJwk = await crypto.subtle.exportKey("jwk", pair.privateKey);
+  const publicJwk = await crypto.subtle.exportKey("jwk", pair.publicKey);
+  const signer = await createJwkOanSigner(`${verifierDid}#key-1`, privateJwk);
+  const unsigned: Omit<InfrastructureAdmissionGrant, "proof"> = {
+    profile: "oan-infrastructure-admission-grant-v1", grantId: "grant-issuer", sessionId: "session-issuer",
+    subjectDid: holderDid, role: "vc_issuer", instanceId: "issuer-1", bootId: "boot-id-with-entropy",
+    verificationMethodId: `${holderDid}#key-1`, allowedOperations: ["vc-issuer.credentials.issue"],
+    authorizedDomains: [], authorizedCredentialTypes: ["OANAuditResultCredential", "OANQualificationCredential"],
+    credentialStatusEndpoint: "https://issuer.example/credentials/status", endpoint: "https://issuer.example/",
+    credentialDigests: [`sha256:${"a".repeat(64)}`], governanceVersion: "1", policyVersion: "1",
+    credentialPolicyVersion: "vc-issuer-authorization-v1", admissionEpoch: 1,
+    issuedAt: "2026-11-28T10:00:00Z", reauthenticateAfter: "2026-11-28T10:10:00Z",
+    expiresAt: "2026-11-28T10:20:00Z", rootDid: verifierDid,
+  };
+  const grant = await signInfrastructureAdmissionDocument<InfrastructureAdmissionGrant>(unsigned, signer, "assertionMethod");
+  await verifyInfrastructureAdmissionDocument(grant, publicJwk as Record<string, unknown>);
+  assertVcIssuerGrantScope(grant, ["OANAuditResultCredential", "OANQualificationCredential"]);
+  assertVcIssuerGrantScope(grant, ["OANQualificationCredential"]);
+  assert.match(await vcIssuerAuthorizationPolicyDigest({
+    authorizedCredentialTypes: ["OANAuditResultCredential", "OANQualificationCredential"],
+    credentialStatusEndpoint: "https://issuer.example/credentials/status",
+  }), /^sha256:[0-9a-f]{64}$/);
+  await assert.rejects(() => vcIssuerAuthorizationPolicyDigest({
+    authorizedCredentialTypes: ["OANQualificationCredential", "OANAuditResultCredential"],
+    credentialStatusEndpoint: "https://issuer.example/credentials/status",
+  }), /vc_issuer_policy_invalid/);
+  await assert.rejects(() => vcIssuerAuthorizationPolicyDigest({
+    authorizedCredentialTypes: ["OANAuditResultCredential"],
+    credentialStatusEndpoint: "https://ISSUER.example/credentials/status",
+  }), /vc_issuer_policy_invalid/);
+  assert.throws(() => assertVcIssuerGrantScope(grant, ["OANResourceRegistrationCredential"]), /admission_role_scope_mismatch/);
+  assert.throws(() => assertVcIssuerGrantScope(grant, []), /admission_role_scope_mismatch/);
+  assert.throws(() => parseInfrastructureAdmissionJson(JSON.stringify({ ...grant, credentialStatusEndpoint: undefined })), /admission_role_scope_mismatch/);
+  assert.throws(() => parseInfrastructureAdmissionJson(JSON.stringify({ ...grant, role: "registrar" })), /admission_role_scope_mismatch/);
+  assert.throws(() => parseInfrastructureAdmissionJson(JSON.stringify({
+    ...grant, allowedOperations: ["root.resources.verify-and-publish"],
+  })), /admission_role_scope_mismatch/);
+  assert.throws(() => parseInfrastructureAdmissionJson(JSON.stringify({
+    ...grant, authorizedDomains: ["example"],
+  })), /admission_role_scope_mismatch/);
+  assert.throws(() => parseInfrastructureAdmissionJson(JSON.stringify({
+    ...grant, authorizedCredentialTypes: ["OANAuditResultCredential", "OANAuditResultCredential"],
+  })), /admission_role_scope_mismatch/);
+});
+
+test("VC Issuer authorization credential shape is role and Schema specific", () => {
+  const credential: OanVcIssuerAuthorizationCredential = {
+    "@context": ["https://www.w3.org/ns/credentials/v2"],
+    type: ["VerifiableCredential", "OANVCIssuerAuthorizationCredential"],
+    issuer: verifierDid,
+    issuanceDate: "2026-11-28T10:00:00Z",
+    credentialSubject: {
+      id: holderDid,
+      role: "vc_issuer",
+      subjectType: "infrastructure_node",
+      resourceType: "vc_issuer_node",
+      endpoint: "https://issuer.example/",
+      authorizedDomains: [],
+      didDocumentHash: `sha256:${"a".repeat(64)}`,
+      authorizedCredentialTypes: ["OANAuditResultCredential", "OANQualificationCredential"],
+      credentialStatusEndpoint: "https://issuer.example/credentials/status",
+      governancePolicyHash: `sha256:${"b".repeat(64)}`,
+    },
+    id: "urn:oan:vc:issuer-authorization",
+    credentialStatus: {
+      id: "https://root.example/v1/credentials/status",
+      type: "OANChainGovernanceBackedAuthorizationStatus2026",
+      credentialId: "urn:oan:vc:issuer-authorization",
+      subjectDid: holderDid,
+      issuerDid: verifierDid,
+    },
+    credentialSchema: {
+      id: "https://www.openagenet.xyz/schemas/infrastructure-admission/vc-issuer-authorization-credential-v1",
+      type: "JsonSchema2020",
+    },
+    proof: {
+      type: "DataIntegrityProof", cryptosuite: "eddsa-jcs-2026", created: "2026-11-28T10:00:00Z",
+      verificationMethod: `${verifierDid}#key-1`, proofPurpose: "assertionMethod", proofValue: "zProof",
+    },
+  };
+  validateVcIssuerAuthorizationCredentialShape(credential);
+  assert.throws(() => validateVcIssuerAuthorizationCredentialShape({
+    ...credential,
+    credentialSubject: { ...credential.credentialSubject, authorizedDomains: ["example"] } as never,
+  }), /vc_issuer_credential_invalid/);
+  assert.throws(() => validateVcIssuerAuthorizationCredentialShape({
+    ...credential,
+    credentialSchema: { ...credential.credentialSchema, type: "Other" } as never,
+  }), /vc_issuer_credential_invalid/);
+  assert.throws(() => validateVcIssuerAuthorizationCredentialShape({
+    ...credential,
+    credentialStatus: { ...credential.credentialStatus, issuerDid: holderDid },
+  }), /vc_issuer_credential_invalid/);
+  assert.throws(() => validateVcIssuerAuthorizationCredentialShape({
+    ...credential,
+    credentialSubject: {
+      ...credential.credentialSubject,
+      governancePolicyHash: `sha256:${"A".repeat(64)}`,
+    },
+  }), /vc_issuer_credential_invalid/);
+  assert.throws(() => validateVcIssuerAuthorizationCredentialShape({
+    ...credential,
+    credentialStatus: { ...credential.credentialStatus, credentialId: "urn:oan:vc:other" },
+  }), /vc_issuer_credential_invalid/);
 });
 
 test("capability and challenge contracts reject downgrade, duplication, oversize, and tampering", async () => {

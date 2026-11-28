@@ -737,6 +737,7 @@ export async function validateDidOanIdentityKeyPair(
 
 export type OanCredentialType =
   | "OANInfrastructureAuthorizationCredential"
+  | "OANVCIssuerAuthorizationCredential"
   | "OANResourceRegistrationCredential"
   | "OANBusinessFactCredential"
   | "OANQualificationCredential"
@@ -766,6 +767,9 @@ export interface OanInfrastructureAuthorizationCredentialSubject {
   endpoint?: string;
   authorizedDomains: string[];
   didDocumentHash: string;
+  authorizedCredentialTypes?: string[];
+  credentialStatusEndpoint?: string;
+  governancePolicyHash?: string;
 }
 
 export interface OanResourceRegistrationCredentialSubject {
@@ -823,6 +827,25 @@ export interface OanVerifiableCredential {
   credentialSchema?: { id: string; type: string; [key: string]: unknown };
   proof: DataIntegrityProof;
   [key: string]: unknown;
+}
+
+export interface OanVcIssuerAuthorizationCredential
+  extends Omit<OanVerifiableCredential, "type" | "credentialSubject" | "credentialStatus" | "credentialSchema"> {
+  type: ["VerifiableCredential", "OANVCIssuerAuthorizationCredential"];
+  credentialSubject: OanInfrastructureAuthorizationCredentialSubject & {
+    role: "vc_issuer";
+    resourceType: "vc_issuer_node";
+    endpoint: string;
+    authorizedDomains: [];
+    authorizedCredentialTypes: string[];
+    credentialStatusEndpoint: string;
+    governancePolicyHash: string;
+  };
+  credentialStatus: OanCredentialStatusReference;
+  credentialSchema: {
+    id: "https://www.openagenet.xyz/schemas/infrastructure-admission/vc-issuer-authorization-credential-v1";
+    type: "JsonSchema2020";
+  };
 }
 
 export interface OanIdentity {

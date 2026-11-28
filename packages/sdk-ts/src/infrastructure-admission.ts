@@ -17,12 +17,14 @@ import {
   type InfrastructureAdmissionGrant,
   type InfrastructureAdmissionProof,
   type InfrastructureOperation,
+  type VcIssuerAuthorizationPolicy,
 } from "../../protocol-types/src/infrastructure-admission.js";
 import {
   OAN_EDDSA_JCS_2026,
   OAN_SM2_SM3_JCS_2026,
 } from "../../protocol-types/src/presentation.js";
 import type { OanSigner } from "../../protocol-types/src/signer.js";
+import type { OanVcIssuerAuthorizationCredential } from "../../protocol-types/src/index.js";
 import { canonicalJson } from "./index.js";
 import { cryptosuiteForSigner, signPreparedMultibase, verifyPreparedMultibase } from "./presentation-crypto.js";
 import { parseJsonWithoutDuplicateKeys } from "./strict-json.js";
@@ -115,6 +117,74 @@ export async function infrastructureAdmissionDigest(document: unknown): Promise<
   return `sha256:${Buffer.from(digest).toString("hex")}`;
 }
 
+export async function vcIssuerAuthorizationPolicyDigest(
+  policy: VcIssuerAuthorizationPolicy,
+): Promise<string> {
+  validateVcIssuerAuthorizationPolicy(policy);
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonicalJson(policy)));
+  return `sha256:${Buffer.from(digest).toString("hex")}`;
+}
+
+export function validateVcIssuerAuthorizationPolicy(
+  policy: VcIssuerAuthorizationPolicy,
+): void {
+  if (!validStrings(policy.authorizedCredentialTypes)
+    || !policy.authorizedCredentialTypes.every((value, index) => value === value.trim()
+      && Buffer.byteLength(value, "utf8") <= 256
+      && (index === 0 || policy.authorizedCredentialTypes[index - 1] < value))
+    || !isNormalizedEndpoint(policy.credentialStatusEndpoint)) {
+    throw new Error("vc_issuer_policy_invalid");
+  }
+}
+
+export function validateVcIssuerAuthorizationCredentialShape(
+  credential: OanVcIssuerAuthorizationCredential,
+): void {
+  const value = credential as unknown as Record<string, unknown>;
+  const subject = isRecord(value.credentialSubject) ? value.credentialSubject : undefined;
+  const schema = isRecord(value.credentialSchema) ? value.credentialSchema : undefined;
+  if (!Array.isArray(value.type)
+    || value.type.length !== 2
+    || value.type[0] !== "VerifiableCredential"
+    || value.type[1] !== "OANVCIssuerAuthorizationCredential"
+    || !subject
+    || subject.role !== "vc_issuer"
+    || subject.subjectType !== "infrastructure_node"
+    || subject.resourceType !== "vc_issuer_node"
+    || !isNormalizedEndpoint(subject.endpoint)
+    || !Array.isArray(subject.authorizedDomains)
+    || subject.authorizedDomains.length !== 0
+    || !isDigest(subject.didDocumentHash)
+    || !isDigest(subject.governancePolicyHash)
+    || !isRecord(value.credentialStatus)
+    || value.credentialStatus.type !== "OANChainGovernanceBackedAuthorizationStatus2026"
+    || value.credentialStatus.credentialId !== value.id
+    || value.credentialStatus.subjectDid !== subject.id
+    || value.credentialStatus.issuerDid !== value.issuer
+    || !schema
+    || schema.id !== "https://www.openagenet.xyz/schemas/infrastructure-admission/vc-issuer-authorization-credential-v1"
+    || schema.type !== "JsonSchema2020") {
+    throw new Error("vc_issuer_credential_invalid");
+  }
+  validateVcIssuerAuthorizationPolicy({
+    authorizedCredentialTypes: subject.authorizedCredentialTypes as string[],
+    credentialStatusEndpoint: subject.credentialStatusEndpoint as string,
+  });
+}
+
+export function assertVcIssuerGrantScope(
+  grant: InfrastructureAdmissionGrant,
+  requestedCredentialTypes: readonly string[],
+): void {
+  validateInfrastructureAdmissionDocument(grant);
+  if (grant.role !== "vc_issuer" || !grant.authorizedCredentialTypes
+    || !validStrings(requestedCredentialTypes)
+    || requestedCredentialTypes.some(value => !grant.authorizedCredentialTypes?.includes(value))
+    || grant.allowedOperations.some(operation => !operation.startsWith("vc-issuer."))) {
+    throw new Error("admission_role_scope_mismatch");
+  }
+}
+
 export function parseInfrastructureAdmissionJson(input: string): AdmissionDocument {
   if (new TextEncoder().encode(input).length > MAX_INFRASTRUCTURE_ADMISSION_BYTES) {
     throw new Error("admission_request_malformed");
@@ -174,7 +244,7 @@ function validateChallenge(value: Record<string, unknown>): void {
 }
 
 function validateGrant(value: Record<string, unknown>): void {
-  exactKeys(value, ["profile", "grantId", "sessionId", "subjectDid", "role", "instanceId", "bootId", "verificationMethodId", "allowedOperations", "authorizedDomains", "endpoint", "credentialDigests", "governanceVersion", "policyVersion", "credentialPolicyVersion", "admissionEpoch", "issuedAt", "expiresAt", "reauthenticateAfter", "rootDid", "proof"]);
+  exactKeys(value, ["profile", "grantId", "sessionId", "subjectDid", "role", "instanceId", "bootId", "verificationMethodId", "allowedOperations", "authorizedDomains", "authorizedCredentialTypes", "credentialStatusEndpoint", "endpoint", "credentialDigests", "governanceVersion", "policyVersion", "credentialPolicyVersion", "admissionEpoch", "issuedAt", "expiresAt", "reauthenticateAfter", "rootDid", "proof"], ["authorizedCredentialTypes", "credentialStatusEndpoint"]);
   if (!bounded(value.grantId, 1, 256) || !bounded(value.sessionId, 1, 256) || !isDid(value.subjectDid)
     || !isDid(value.rootDid) || !validRoles([value.role]) || !bounded(value.instanceId, 1, 256)
     || !bounded(value.bootId, 16, 256) || !methodFor(value.verificationMethodId, value.subjectDid)
@@ -184,6 +254,20 @@ function validateGrant(value: Record<string, unknown>): void {
     || !bounded(value.governanceVersion, 1, 256) || !bounded(value.policyVersion, 1, 256) || !bounded(value.credentialPolicyVersion, 1, 256)
     || !nonNegativeInteger(value.admissionEpoch) || !orderedTimes(value.issuedAt, value.reauthenticateAfter)
     || !orderedTimes(value.reauthenticateAfter, value.expiresAt)) throw new Error("admission_request_malformed");
+  const issuerScope = validStrings(value.authorizedCredentialTypes)
+    && (value.authorizedCredentialTypes as string[]).every(item => item === item.trim() && Buffer.byteLength(item, "utf8") <= 256)
+    && isNormalizedEndpoint(value.credentialStatusEndpoint);
+  const operations = value.allowedOperations as InfrastructureOperation[];
+  const operationsMatchRole = operations.every(operation => (
+    value.role === "registrar" && operation === "root.resources.verify-and-publish"
+  ) || (
+    value.role === "discovery" && ["discovery.resources.sync-authorized", "discovery.resources.sync-confirm"].includes(operation)
+  ) || (
+    value.role === "vc_issuer" && ["vc-issuer.credentials.issue", "vc-issuer.status.sync"].includes(operation)
+  ));
+  if ((value.role === "vc_issuer") !== issuerScope
+    || (value.role === "vc_issuer" && (value.authorizedDomains as string[]).length !== 0)
+    || !operationsMatchRole) throw new Error("admission_role_scope_mismatch");
   validateProof(value.proof, value.rootDid, "assertionMethod");
 }
 
@@ -209,9 +293,10 @@ function validateProof(value: unknown, controller: unknown, purpose: string): vo
   }
 }
 
-function exactKeys(value: Record<string, unknown>, keys: string[]): void {
+function exactKeys(value: Record<string, unknown>, keys: string[], optional: string[] = []): void {
   const allowed = new Set(keys);
-  if (Object.keys(value).length !== keys.length || Object.keys(value).some(key => !allowed.has(key))) {
+  const required = keys.filter(key => !optional.includes(key));
+  if (required.some(key => !(key in value)) || Object.keys(value).some(key => !allowed.has(key))) {
     throw new Error("admission_request_malformed");
   }
 }

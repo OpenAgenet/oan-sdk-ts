@@ -30,6 +30,21 @@ export type InfrastructureAdmissionProof = Omit<OanPresentationRequestProof, "pr
   proofPurpose: "authentication" | "assertionMethod";
 };
 
+export interface VcIssuerAuthorizationPolicy {
+  authorizedCredentialTypes: string[];
+  credentialStatusEndpoint: string;
+}
+
+export interface InfrastructureAuthorizationVcIssuePayload {
+  subjectDid: string;
+  role: "registrar" | "discovery" | "vc_issuer";
+  didDocument: Record<string, unknown>;
+  didDocumentStableHash: string;
+  authorizedDomains: string[];
+  endpoint?: string;
+  vcIssuerPolicy?: VcIssuerAuthorizationPolicy;
+}
+
 export interface InfrastructureAdmissionCapabilities {
   profile: typeof INFRASTRUCTURE_ADMISSION_CAPABILITY_PROFILE;
   protocol: typeof INFRASTRUCTURE_ADMISSION_PROTOCOL;
@@ -77,6 +92,8 @@ export interface InfrastructureAdmissionGrant {
   verificationMethodId: string;
   allowedOperations: InfrastructureOperation[];
   authorizedDomains: string[];
+  authorizedCredentialTypes?: string[];
+  credentialStatusEndpoint?: string;
   endpoint: string;
   credentialDigests: string[];
   governanceVersion: string;

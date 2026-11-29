@@ -343,15 +343,15 @@ test("VC Issuer authorization credential shape is role and Schema specific", () 
     },
     {
       ...credential,
-      proof: { ...credential.proof, "@context": undefined },
+      proof: { ...(credential.proof as Record<string, unknown>), "@context": undefined },
     },
     {
       ...credential,
-      proof: { ...credential.proof, cryptosuite: "eddsa-jcs-2026" },
+      proof: { ...(credential.proof as Record<string, unknown>), cryptosuite: "eddsa-jcs-2026" },
     },
     {
       ...credential,
-      proof: { ...credential.proof, verificationMethod: `${holderDid}#key-multikey` },
+      proof: { ...(credential.proof as Record<string, unknown>), verificationMethod: `${holderDid}#key-multikey` },
     },
     {
       ...credential,

@@ -6,21 +6,20 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  createMinimalVerifiablePresentation,
-  parseMinimalVerifiablePresentation,
   parsePresentationRequestJson,
   parseVerifiablePresentation,
   parseVerifiablePresentationJson,
 } from "../packages/sdk-ts/src/index.js";
 
-test("legacy minimal VP remains parseable but cannot pass the production parser", async () => {
-  const legacy = createMinimalVerifiablePresentation({ holder: "did:oan:holder" });
-  assert.equal(parseMinimalVerifiablePresentation(legacy).holder, "did:oan:holder");
-  await assert.rejects(parseVerifiablePresentation(legacy), /vp_profile_unsupported/);
+test("historical minimal VP is rejected by the only production parser", async () => {
+  await assert.rejects(parseVerifiablePresentation({
+    "@context": ["https://www.w3.org/2018/credentials/v1"],
+    type: ["VerifiablePresentation"], holder: "did:oan:holder", verifiableCredential: [],
+  }), /vp_profile_unsupported/);
 });
 
 test("raw JSON entry points reject duplicate keys including escaped equivalents", async () => {
-  assert.throws(() => parsePresentationRequestJson('{"profile":"oan-vp-request-v1","profile":"oan-vp-request-v1"}'), /vp_malformed/);
+  assert.throws(() => parsePresentationRequestJson('{"profile":"oan-vp-request","profile":"oan-vp-request"}'), /vp_malformed/);
   await assert.rejects(
     parseVerifiablePresentationJson('{"id":"one","\\u0069d":"two"}'),
     /vp_malformed/,
@@ -29,12 +28,12 @@ test("raw JSON entry points reject duplicate keys including escaped equivalents"
 
 test("unknown top-level fields are rejected instead of silently ignored", async () => {
   await assert.rejects(parseVerifiablePresentation({
-    "@context": ["https://www.w3.org/ns/credentials/v2", "https://www.openagenet.xyz/ns/credentials/v1"],
+    "@context": ["https://www.w3.org/ns/credentials/v2", "https://www.openagenet.xyz/ns/credentials"],
     id: "urn:uuid:vp",
     type: ["VerifiablePresentation", "OanAgentPresentation"],
     holder: "did:oan:holder",
     verifiableCredential: [],
-    presentationContext: { profile: "oan-vp-v1" },
+    presentationContext: { profile: "oan-vp" },
     unexpected: true,
   }), /vp_malformed/);
 });

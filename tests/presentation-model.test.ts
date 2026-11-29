@@ -65,6 +65,21 @@ test("request and VP models reject wrong audience and duplicate credentials", as
   }), /vp_credential_invalid/);
 });
 
+test("presentation creation tolerates only bounded cross-host clock skew", async () => {
+  const valid = request();
+  const credential = { type: ["VerifiableCredential", "ExampleCredential"], credentialSubject: { id: valid.expectedHolder } };
+  const withinSkew = new Date(Date.parse(valid.createdAt) - 30_000).toISOString();
+  const presentation = await createUnsignedPresentationPayload({
+    id: "urn:uuid:vp-clock-skew", request: valid, holder: valid.expectedHolder,
+    credentials: [credential], createdAt: withinSkew,
+  });
+  assert.equal(presentation.presentationContext.createdAt, withinSkew);
+  await assert.rejects(createUnsignedPresentationPayload({
+    id: "urn:uuid:vp-clock-skew-exceeded", request: valid, holder: valid.expectedHolder,
+    credentials: [credential], createdAt: new Date(Date.parse(valid.createdAt) - 30_001).toISOString(),
+  }), /vp_request_expired/);
+});
+
 test("credential order remains part of the presentation digest", async () => {
   const valid = request();
   const first = { id: "urn:credential:first", type: ["VerifiableCredential", "ExampleCredential"] };
@@ -168,7 +183,7 @@ test("request validation uses UTF-8 byte limits and strict JSON Pointer escapes"
 
 test("unsupported profiles, contexts and presentation limits fail locally", async () => {
   const valid = request();
-  assert.throws(() => parsePresentationRequest({ ...valid, profile: "oan-vp-request-v2" }), /vp_profile_unsupported/);
+  assert.throws(() => parsePresentationRequest({ ...valid, profile: "oan-vp-request-unknown" }), /vp_profile_unsupported/);
   const credential = { type: ["VerifiableCredential", "ExampleCredential"], credentialSubject: { id: valid.expectedHolder } };
   const presentation = await createUnsignedPresentationPayload({
     id: "urn:uuid:vp", request: valid, holder: valid.expectedHolder, credentials: [credential], createdAt,
@@ -209,30 +224,31 @@ test("production creation is signer-driven and unsigned payloads are not product
 
 test("credential policy preserves unknown issuer state", () => {
   assert.equal(evaluateIssuerAuthorization("both", "valid", "unknown"), "unknown");
-  assert.equal(builtinCredentialPolicy("OANInfrastructureAuthorizationCredential")?.issuerAuthorization, "both");
+  const policy = builtinCredentialPolicy("OANInfrastructureAuthorizationCredential");
+  assert.equal(policy?.issuerAuthorization, "both");
+  assert.equal("schemaVersion" in (policy ?? {}), false);
   assert.equal(builtinCredentialPolicy("UnknownCredential"), undefined);
 });
 
-test("existing OAN credential bytes are preserved and require an explicit representation adapter", async () => {
+test("historical credential bytes are preserved but cannot enter a presentation", async () => {
   const raw = '{"type":["VerifiableCredential","OANResourceRegistrationCredential"],"issuer":"did:oan:issuer","subject":{"id":"did:oan:subject"}}';
   const credential = parsePreservedCredential(raw, "application/json");
-  assert.equal(credential.representation, "oan-native-json");
+  assert.equal(credential.representation, "unsupported");
   assert.equal(credential.rawJson, raw);
-  await assert.rejects(prepareCredentialForPresentation(credential), /vp_policy_denied/);
-  const enveloped = await prepareCredentialForPresentation(credential, {
-    async wrapOrReissue() {
-      return {
-        "@context": ["https://www.w3.org/ns/credentials/v2"],
-        type: ["EnvelopedVerifiableCredential"],
-        id: "data:application/oan-vc+json;base64,ZXhhbXBsZQ",
-      };
-    },
-  });
-  assert.deepEqual(enveloped.type, ["EnvelopedVerifiableCredential"]);
-  await assert.rejects(prepareCredentialForPresentation(credential, {
-    async wrapOrReissue() { return { type: ["VerifiableCredential"], issuer: "did:oan:issuer" }; },
-  }), /vp_credential_invalid/);
+  await assert.rejects(prepareCredentialForPresentation(credential), /vp_credential_invalid/);
   assert.throws(() => parsePreservedCredential(raw, "中".repeat(86)), /vp_malformed/);
+});
+
+test("current and standard enveloped credentials pass without rewriting", async () => {
+  for (const value of [
+    { "@context": ["https://www.w3.org/ns/credentials/v2"], type: ["VerifiableCredential"], issuer: "did:oan:issuer" },
+    { "@context": ["https://www.w3.org/ns/credentials/v2"], type: ["EnvelopedVerifiableCredential"], id: "data:application/vc+json;base64,ZXhhbXBsZQ" },
+  ]) {
+    const raw = JSON.stringify(value);
+    const preserved = parsePreservedCredential(raw, "application/vc+ld+json");
+    assert.deepEqual(await prepareCredentialForPresentation(preserved), value);
+    assert.equal(preserved.rawJson, raw);
+  }
 });
 
 test("programmatic cyclic credential input fails with a stable VP error", async () => {

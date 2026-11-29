@@ -93,7 +93,7 @@ test("shared Rust and TypeScript request vectors remain byte compatible", async 
   await verifySignedPresentationRequest({
     request: vector.request,
     signature: {
-      type: "DataIntegrityProof", cryptosuite: "oan-eddsa-jcs-2026",
+      type: "DataIntegrityProof", cryptosuite: "eddsa-jcs-2022",
       verificationMethod: `${vector.request.verifier}#key-1`, proofPurpose: "authentication",
       proofValue: vector.ed25519.proofValue,
     },
@@ -118,7 +118,7 @@ test("shared Rust and TypeScript request vectors remain byte compatible", async 
   assert.equal(await infrastructureAdmissionDigest(vector.grant), vector.grantDigest);
   assert.equal(canonicalJson(vector.binding), vector.bindingCanonical);
   assert.equal(await infrastructureAdmissionDigest(vector.binding), vector.bindingDigest);
-  for (const [name, cryptosuite] of [["ed25519", "oan-eddsa-jcs-2026"], ["sm2", "oan-sm2-sm3-jcs-2026"]] as const) {
+  for (const [name, cryptosuite] of [["ed25519", "eddsa-jcs-2022"], ["sm2", "oan-sm2-sm3-jcs-2026"]] as const) {
     await verifyInfrastructureAdmissionDocument({
       ...vector.grant,
       proof: {
@@ -162,7 +162,7 @@ test("infrastructure Presentation Request binding fails closed on context substi
     await assert.rejects(() => verifySignedPresentationRequest({
       request: { ...vector.request, ...changed },
       signature: {
-        type: "DataIntegrityProof", cryptosuite: "oan-eddsa-jcs-2026",
+        type: "DataIntegrityProof", cryptosuite: "eddsa-jcs-2022",
         verificationMethod: `${vector.request.verifier}#key-1`, proofPurpose: "authentication",
         proofValue: vector.ed25519.proofValue,
       },
@@ -193,25 +193,25 @@ test("grant normalization, signature, digest, and negotiation are deterministic"
 
   const capabilities = {
     profile: "oan-infrastructure-admission-capability-v1", protocol: "oan-infrastructure-admission",
-    protocolVersion: "1.0", rootDid: verifierDid, vpProfiles: ["oan-vp-v1"],
-    vpCryptosuites: ["oan-eddsa-jcs-2026"], credentialTypes: ["OANInfrastructureAuthorizationCredential"],
-    credentialCryptosuites: ["oan-eddsa-jcs-2026"], roles: ["registrar"],
+    protocolVersion: "1.0", rootDid: verifierDid, vpProfiles: ["oan-vp"],
+    vpCryptosuites: ["eddsa-jcs-2022"], credentialTypes: ["OANInfrastructureAuthorizationCredential"],
+    credentialCryptosuites: ["eddsa-jcs-2022"], roles: ["registrar"],
     operations: ["infrastructure.admission.establish"], maxPresentationBytes: 1048576, maxCredentials: 32,
     issuedAt: "2026-11-28T10:00:00Z", expiresAt: "2026-11-28T11:00:00Z",
   } as Omit<InfrastructureAdmissionCapabilities, "proof">;
   const signedCapabilities = await signInfrastructureAdmissionDocument<InfrastructureAdmissionCapabilities>(capabilities, signer, "assertionMethod");
   assert.equal(negotiateInfrastructureCapabilities(signedCapabilities, {
-    role: "registrar", supportedVpProfiles: ["oan-vp-v1"],
-    supportedCryptosuites: ["oan-eddsa-jcs-2026"], supportedProtocolVersions: ["1.0"],
+    role: "registrar", supportedVpProfiles: ["oan-vp"],
+    supportedCryptosuites: ["eddsa-jcs-2022"], supportedProtocolVersions: ["1.0"],
   }).protocolVersion, "1.0");
 
   const policyOrdered = await signInfrastructureAdmissionDocument<InfrastructureAdmissionCapabilities>({
     ...capabilities,
-    vpCryptosuites: ["oan-sm2-sm3-jcs-2026", "oan-eddsa-jcs-2026"],
+    vpCryptosuites: ["oan-sm2-sm3-jcs-2026", "eddsa-jcs-2022"],
   }, signer, "assertionMethod");
   assert.equal(negotiateInfrastructureCapabilities(policyOrdered, {
-    role: "registrar", supportedVpProfiles: ["oan-vp-v1"],
-    supportedCryptosuites: ["oan-eddsa-jcs-2026", "oan-sm2-sm3-jcs-2026"], supportedProtocolVersions: ["1.0"],
+    role: "registrar", supportedVpProfiles: ["oan-vp"],
+    supportedCryptosuites: ["eddsa-jcs-2022", "oan-sm2-sm3-jcs-2026"], supportedProtocolVersions: ["1.0"],
   }).cryptosuite, "oan-sm2-sm3-jcs-2026");
   assert.throws(() => parseInfrastructureAdmissionJson(JSON.stringify({ ...grant, unexpected: true })), /admission_request_malformed/);
   assert.throws(() => parseInfrastructureAdmissionJson(JSON.stringify(grant).replace(
@@ -293,14 +293,14 @@ test("VC Issuer authorization credential shape is role and Schema specific", () 
     id: "urn:oan:vc:issuer-authorization",
     credentialStatus: {
       id: "https://root.example/v1/credentials/status",
-      type: "OANChainGovernanceBackedAuthorizationStatus2026",
+      type: "OANCredentialStatus",
       credentialId: "urn:oan:vc:issuer-authorization",
       subjectDid: holderDid,
       issuerDid: verifierDid,
     },
     credentialSchema: {
-      id: "https://www.openagenet.xyz/schemas/infrastructure-admission/vc-issuer-authorization-credential-v1",
-      type: "JsonSchema2020",
+      id: "https://www.openagenet.xyz/schemas/infrastructure-admission/vc-issuer-authorization-credential",
+      type: "JsonSchema",
     },
     proof: {
       type: "DataIntegrityProof", cryptosuite: "eddsa-jcs-2026", created: "2026-11-28T10:00:00Z",
@@ -340,17 +340,17 @@ test("capability and challenge contracts reject downgrade, duplication, oversize
   const rootSigner = await createJwkOanSigner(`${verifierDid}#key-1`, rootPrivate);
   const capabilities = await signInfrastructureAdmissionDocument<InfrastructureAdmissionCapabilities>({
     profile: "oan-infrastructure-admission-capability-v1", protocol: "oan-infrastructure-admission",
-    protocolVersion: "1.0", rootDid: verifierDid, vpProfiles: ["oan-vp-v1"],
-    vpCryptosuites: ["oan-sm2-sm3-jcs-2026", "oan-eddsa-jcs-2026"],
+    protocolVersion: "1.0", rootDid: verifierDid, vpProfiles: ["oan-vp"],
+    vpCryptosuites: ["oan-sm2-sm3-jcs-2026", "eddsa-jcs-2022"],
     credentialTypes: ["OANInfrastructureAuthorizationCredential"],
-    credentialCryptosuites: ["oan-eddsa-jcs-2026"], roles: ["registrar"],
+    credentialCryptosuites: ["eddsa-jcs-2022"], roles: ["registrar"],
     operations: ["infrastructure.admission.establish"], maxPresentationBytes: 1048576,
     maxCredentials: 32, issuedAt: "2026-11-28T10:00:00.000Z", expiresAt: "2026-11-28T11:00:00.000Z",
   }, rootSigner, "assertionMethod");
   await verifyInfrastructureAdmissionDocument(capabilities, rootPublic as Record<string, unknown>);
   assert.equal(negotiateInfrastructureCapabilities(capabilities, {
-    role: "registrar", supportedVpProfiles: ["oan-vp-v1"],
-    supportedCryptosuites: ["oan-eddsa-jcs-2026", "oan-sm2-sm3-jcs-2026"],
+    role: "registrar", supportedVpProfiles: ["oan-vp"],
+    supportedCryptosuites: ["eddsa-jcs-2022", "oan-sm2-sm3-jcs-2026"],
     supportedProtocolVersions: ["1.0"],
   }).cryptosuite, "oan-sm2-sm3-jcs-2026");
 
@@ -364,8 +364,8 @@ test("capability and challenge contracts reject downgrade, duplication, oversize
     instanceId: "registrar-1", bootId: "boot-id-with-entropy",
     verificationMethodId: `${holderDid}#key-1`, endpoint: "https://registrar.example.com/",
     didDocumentStableHash: `sha256:${"a".repeat(64)}`, clientNonce: "client-nonce-with-entropy",
-    supportedVpProfiles: ["oan-vp-v1"],
-    supportedCryptosuites: ["oan-eddsa-jcs-2026", "oan-sm2-sm3-jcs-2026"],
+    supportedVpProfiles: ["oan-vp"],
+    supportedCryptosuites: ["eddsa-jcs-2022", "oan-sm2-sm3-jcs-2026"],
     supportedProtocolVersions: ["1.0"],
   }, nodeSigner, "authentication");
   await verifyInfrastructureAdmissionDocument(challenge, nodePublic as Record<string, unknown>);
@@ -380,7 +380,7 @@ test("capability and challenge contracts reject downgrade, duplication, oversize
     );
   }
   for (const invalid of [
-    { ...capabilities, vpCryptosuites: ["oan-eddsa-jcs-2026", "oan-eddsa-jcs-2026"] },
+    { ...capabilities, vpCryptosuites: ["eddsa-jcs-2022", "eddsa-jcs-2022"] },
     { ...capabilities, maxPresentationBytes: 16 * 1024 * 1024 + 1 },
     { ...capabilities, credentialTypes: [] },
     { ...challenge, endpoint: "https://registrar.example.com/%2e%2e/admin" },
@@ -399,7 +399,7 @@ test("admission binding rejects changes to every protected request dimension", a
   const signed = {
     ...vector.binding,
     proof: {
-      type: "DataIntegrityProof", cryptosuite: "oan-eddsa-jcs-2026",
+      type: "DataIntegrityProof", cryptosuite: "eddsa-jcs-2022",
       verificationMethod: `${vector.request.expectedHolder}#key-1`, proofPurpose: "authentication",
       proofValue: vector.bindingProofs.ed25519,
     },

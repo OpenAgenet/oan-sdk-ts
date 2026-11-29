@@ -25,6 +25,8 @@ import {
   OAN_DID_CONTEXT,
 } from "./did-oan.js";
 
+export * from "./did-continuity.js";
+
 export type OanVerificationCode =
   | "did_method_mismatch"
   | "resource_type_mismatch"
@@ -70,30 +72,6 @@ export interface OanDiscoveryResultSummary {
   protocols: string[];
   primaryEndpoint?: string;
   trust: OanTrustSummary;
-}
-
-export interface MinimalVerifiableCredential {
-  "@context"?: string | string[];
-  id?: string;
-  type: string | string[] | ["VerifiableCredential", OanCredentialType];
-  issuer?: string | Record<string, unknown>;
-  issuanceDate?: string;
-  validFrom?: string;
-  credentialSubject: unknown;
-  credentialStatus?: OanCredentialStatusReference;
-  credentialSchema?: { id: string; type: string; [key: string]: unknown };
-  proof?: DataIntegrityProof;
-  [key: string]: unknown;
-}
-
-export interface MinimalVerifiablePresentation {
-  "@context"?: string | string[];
-  id?: string;
-  type: string | string[];
-  holder?: string;
-  verifiableCredential?: MinimalVerifiableCredential[];
-  proof?: DataIntegrityProof;
-  [key: string]: unknown;
 }
 
 export class OanVerificationError extends Error {
@@ -719,45 +697,6 @@ export function buildRegistrationCredentialExternalIdentifiers(document: DidDocu
   return buildRegistrationExternalIdentifiers(document);
 }
 
-export function parseMinimalVerifiableCredential(value: unknown): MinimalVerifiableCredential {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new OanVerificationError("resource_type_mismatch", "credential must be an object");
-  }
-  const credential = value as MinimalVerifiableCredential;
-  if (!credential.type || credential.credentialSubject === undefined) {
-    throw new OanVerificationError("resource_type_mismatch", "credential type and subject are required");
-  }
-  return credential;
-}
-
-export function parseMinimalVerifiablePresentation(value: unknown): MinimalVerifiablePresentation {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new OanVerificationError("resource_type_mismatch", "presentation must be an object");
-  }
-  const presentation = value as MinimalVerifiablePresentation;
-  const types = Array.isArray(presentation.type) ? presentation.type : [presentation.type];
-  if (!types.includes("VerifiablePresentation")) {
-    throw new OanVerificationError("resource_type_mismatch", "presentation type is required");
-  }
-  return presentation;
-}
-
-export function createMinimalVerifiablePresentation(
-  options: {
-    holder?: string;
-    verifiableCredential?: MinimalVerifiableCredential[];
-    id?: string;
-  } = {},
-): MinimalVerifiablePresentation {
-  return {
-    "@context": ["https://www.w3.org/2018/credentials/v1"],
-    id: options.id,
-    type: ["VerifiablePresentation"],
-    holder: options.holder,
-    verifiableCredential: options.verifiableCredential ?? [],
-  };
-}
-
 function sameStringList(left: string[], right: string[]): boolean {
   return left.length === right.length && left.every((value, index) => value === right[index]);
 }
@@ -774,6 +713,8 @@ export * from "./presentation-crypto.js";
 export * from "./presentation.js";
 export * from "./credential-policy.js";
 export * from "./credential-representation.js";
+export * from "./credential-data-integrity.js";
+export * from "./credential-context.js";
 export * from "./delegation.js";
 export * from "./strict-json.js";
 export * from "./signer.js";

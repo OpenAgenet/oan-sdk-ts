@@ -5,16 +5,16 @@
 
 import type { InfrastructureAdmissionRequestBinding } from "./infrastructure-admission.js";
 
-export const OAN_VP_REQUEST_PROFILE_V1 = "oan-vp-request-v1" as const;
-export const OAN_VP_PROFILE_V1 = "oan-vp-v1" as const;
-export const OAN_VP_CONTEXTS_V1 = [
+export const OAN_VP_REQUEST_PROFILE = "oan-vp-request" as const;
+export const OAN_VP_PROFILE = "oan-vp" as const;
+export const OAN_VP_CONTEXTS = [
   "https://www.w3.org/ns/credentials/v2",
-  "https://www.openagenet.xyz/ns/credentials/v1",
+  "https://www.openagenet.xyz/ns/credentials",
 ] as const;
-export const OAN_VP_TYPES_V1 = ["VerifiablePresentation", "OanAgentPresentation"] as const;
-export const OAN_EDDSA_JCS_2026 = "oan-eddsa-jcs-2026" as const;
+export const OAN_VP_TYPES = ["VerifiablePresentation", "OanAgentPresentation"] as const;
+export const EDDSA_JCS_2022 = "eddsa-jcs-2022" as const;
 export const OAN_SM2_SM3_JCS_2026 = "oan-sm2-sm3-jcs-2026" as const;
-export const OAN_PRESENTATION_REQUEST_SIGNATURE_V1 = "oan-presentation-request-signature-v1" as const;
+export const OAN_PRESENTATION_REQUEST_SIGNATURE = "oan-presentation-request-signature" as const;
 
 export const OAN_VP_ERROR_CODES = [
   "vp_malformed", "vp_profile_unsupported", "vp_request_unknown", "vp_request_expired",
@@ -58,7 +58,7 @@ export interface OanRequestBinding {
 }
 
 export interface OanPresentationRequest {
-  profile: typeof OAN_VP_REQUEST_PROFILE_V1;
+  profile: typeof OAN_VP_REQUEST_PROFILE;
   requestId: string;
   verifier: string;
   expectedHolder: string;
@@ -79,7 +79,7 @@ export interface OanPresentationRequest {
 
 export interface OanPresentationRequestProof {
   type: "DataIntegrityProof";
-  cryptosuite: typeof OAN_EDDSA_JCS_2026 | typeof OAN_SM2_SM3_JCS_2026;
+  cryptosuite: typeof EDDSA_JCS_2022 | typeof OAN_SM2_SM3_JCS_2026;
   verificationMethod: string;
   proofPurpose: "authentication";
   proofValue: string;
@@ -91,7 +91,7 @@ export interface OanSignedPresentationRequest {
 }
 
 export interface OanPresentationContext {
-  profile: typeof OAN_VP_PROFILE_V1;
+  profile: typeof OAN_VP_PROFILE;
   requestId: string;
   verifier: string;
   purpose: string;
@@ -106,7 +106,7 @@ export interface OanPresentationContext {
 
 export interface OanPresentationProof {
   type: "DataIntegrityProof";
-  cryptosuite: typeof OAN_EDDSA_JCS_2026 | typeof OAN_SM2_SM3_JCS_2026;
+  cryptosuite: typeof EDDSA_JCS_2022 | typeof OAN_SM2_SM3_JCS_2026;
   created: string;
   verificationMethod: string;
   proofPurpose: "authentication";
@@ -116,9 +116,9 @@ export interface OanPresentationProof {
 }
 
 export interface OanVerifiablePresentation {
-  "@context": [...typeof OAN_VP_CONTEXTS_V1];
+  "@context": [...typeof OAN_VP_CONTEXTS];
   id: string;
-  type: [...typeof OAN_VP_TYPES_V1];
+  type: [...typeof OAN_VP_TYPES];
   holder: string;
   verifiableCredential: Record<string, unknown>[];
   presentationContext: OanPresentationContext;
@@ -127,6 +127,7 @@ export interface OanVerifiablePresentation {
 
 export interface OanPresentationVerificationResult {
   schemaVersion: "1";
+  contractDigest: string;
   decision: "allow" | "deny";
   errorCode?: OanVpErrorCode | null;
   representation: "json-ld-data-integrity";
@@ -147,6 +148,19 @@ export interface OanPresentationVerificationResult {
     holderProof: OanVerificationCheckState;
     requestBinding: OanVerificationCheckState;
     replay: OanReplayCheckState;
+  };
+  verification: {
+    structure: OanVerificationCheckState;
+    holderProof: OanVerificationCheckState;
+    credentialProofs: OanVerificationCheckState;
+  };
+  validation: {
+    requestBinding: OanVerificationCheckState;
+    replay: OanReplayCheckState;
+    credentialStatus: OanVerificationCheckState;
+    issuerAuthorization: OanVerificationCheckState;
+    governance: OanVerificationCheckState;
+    policy: OanVerificationCheckState;
   };
   credentials: OanCredentialVerificationResult[];
   governance: { state: OanGovernanceState; freshness: OanFreshnessState };
@@ -175,7 +189,8 @@ export interface OanCredentialVerificationResult {
 
 export interface OanVpCapability {
   schemaVersion: "1";
-  profiles: readonly [typeof OAN_VP_PROFILE_V1];
+  profiles: readonly [typeof OAN_VP_PROFILE];
+  contractDigest: string;
   cryptosuites: readonly string[];
   maxPresentationBytes: number;
   operations: readonly ("presentation.request.create" | "presentation.request.verify" | "presentation.create" | "presentation.verify" | "presentation.receipt.inspect")[];

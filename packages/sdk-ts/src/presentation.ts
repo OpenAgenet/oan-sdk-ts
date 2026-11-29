@@ -4,11 +4,11 @@
 // Email: jlxufly@gmail.com
 
 import {
-  OAN_EDDSA_JCS_2026,
+  EDDSA_JCS_2022,
   OAN_SM2_SM3_JCS_2026,
-  OAN_VP_CONTEXTS_V1,
-  OAN_VP_PROFILE_V1,
-  OAN_VP_TYPES_V1,
+  OAN_VP_CONTEXTS,
+  OAN_VP_PROFILE,
+  OAN_VP_TYPES,
   OanVpError,
   type OanPresentationProof,
   type OanPresentationRequest,
@@ -25,6 +25,7 @@ export const MAX_PRESENTED_CREDENTIALS = 32;
 export const MAX_VP_JSON_DEPTH = 64;
 export const MAX_VP_CONTAINER_ENTRIES = 256;
 export const MAX_VP_STRING_BYTES = 8192;
+export const MAX_PRESENTATION_CLOCK_SKEW_MS = 30_000;
 
 export interface CreateUnsignedPresentationPayloadOptions {
   id: string;
@@ -39,16 +40,16 @@ export async function createUnsignedPresentationPayload(
 ): Promise<OanVerifiablePresentation> {
   validatePresentationRequest(options.request);
   if (options.holder !== options.request.expectedHolder) throw new OanVpError("vp_audience_mismatch");
-  if (Date.parse(options.createdAt) < Date.parse(options.request.createdAt)
+  if (Date.parse(options.createdAt) < Date.parse(options.request.createdAt) - MAX_PRESENTATION_CLOCK_SKEW_MS
     || Date.parse(options.createdAt) > Date.parse(options.request.expiresAt)) throw new OanVpError("vp_request_expired");
   const presentation: OanVerifiablePresentation = {
-    "@context": [...OAN_VP_CONTEXTS_V1],
+    "@context": [...OAN_VP_CONTEXTS],
     id: options.id,
-    type: [...OAN_VP_TYPES_V1],
+    type: [...OAN_VP_TYPES],
     holder: options.holder,
     verifiableCredential: options.credentials.map(credential => structuredClone(credential)),
     presentationContext: {
-      profile: OAN_VP_PROFILE_V1,
+      profile: OAN_VP_PROFILE,
       requestId: options.request.requestId,
       verifier: options.request.verifier,
       purpose: options.request.purpose,
@@ -102,7 +103,7 @@ export async function signVerifiablePresentation(options: {
     challenge: options.request.challenge,
     domain: options.request.domain,
   };
-  const input = presentationSignatureInput(options.presentation, proofOptions);
+  const input = await presentationSignatureInput(options.presentation, proofOptions);
   return {
     ...structuredClone(options.presentation),
     proof: { ...proofOptions, proofValue: await signPreparedMultibase(options.signer, input) },
@@ -123,7 +124,7 @@ export async function verifyVerifiablePresentationProof(
   }
   const { proof: _proof, ...unsigned } = presentation;
   const { proofValue: _proofValue, ...proofOptions } = proof;
-  const input = presentationSignatureInput(unsigned as OanVerifiablePresentation, proofOptions);
+  const input = await presentationSignatureInput(unsigned as OanVerifiablePresentation, proofOptions);
   if (!await verifyPreparedMultibase(proof.cryptosuite, input, proof.proofValue, publicKeyJwk)) {
     throw new OanVpError("vp_holder_proof_invalid");
   }
@@ -154,7 +155,7 @@ async function verifyPresentationBindingsInternal(
     throw new OanVpError("vp_request_binding_mismatch");
   }
   if (context.sessionId !== request.sessionId) throw new OanVpError("vp_session_mismatch");
-  if (Date.parse(context.createdAt) < Date.parse(request.createdAt)
+  if (Date.parse(context.createdAt) < Date.parse(request.createdAt) - MAX_PRESENTATION_CLOCK_SKEW_MS
     || Date.parse(context.expiresAt) > Date.parse(request.expiresAt)) {
     throw new OanVpError("vp_request_expired");
   }
@@ -189,9 +190,9 @@ export async function validateVerifiablePresentationStructure(
   presentation: OanVerifiablePresentation,
   requireProof = true,
 ): Promise<void> {
-  if (!sameStrings(presentation["@context"], OAN_VP_CONTEXTS_V1)
-    || !sameStrings(presentation.type, OAN_VP_TYPES_V1)
-    || presentation.presentationContext?.profile !== OAN_VP_PROFILE_V1) {
+  if (!sameStrings(presentation["@context"], OAN_VP_CONTEXTS)
+    || !sameStrings(presentation.type, OAN_VP_TYPES)
+    || presentation.presentationContext?.profile !== OAN_VP_PROFILE) {
     throw new OanVpError("vp_profile_unsupported");
   }
   validatePresentationContextShape(presentation.presentationContext);
@@ -245,7 +246,7 @@ function validatePresentationContextShape(context: OanVerifiablePresentation["pr
 function validateProofShape(proof: OanPresentationProof): void {
   const allowed = new Set(["type", "cryptosuite", "created", "verificationMethod", "proofPurpose", "challenge", "domain", "proofValue"]);
   if (!isRecord(proof) || Object.keys(proof).some(key => !allowed.has(key))
-    || proof.type !== "DataIntegrityProof" || ![OAN_EDDSA_JCS_2026, OAN_SM2_SM3_JCS_2026].includes(proof.cryptosuite)
+    || proof.type !== "DataIntegrityProof" || ![EDDSA_JCS_2022, OAN_SM2_SM3_JCS_2026].includes(proof.cryptosuite)
     || proof.proofPurpose !== "authentication" || typeof proof.created !== "string" || !Number.isFinite(Date.parse(proof.created))
     || !bounded(proof.verificationMethod, 1, 1024)
     || !bounded(proof.challenge, 16, 512)
@@ -255,11 +256,23 @@ function validateProofShape(proof: OanPresentationProof): void {
   }
 }
 
-export function presentationSignatureInput(
+export async function presentationSignatureInput(
   presentation: OanVerifiablePresentation,
   proofOptions: Omit<OanPresentationProof, "proofValue">,
-): Uint8Array {
+): Promise<Uint8Array> {
   const { proof: _proof, ...unsigned } = presentation;
+  if (proofOptions.cryptosuite === EDDSA_JCS_2022) {
+    const proofHash = new Uint8Array(await crypto.subtle.digest(
+      "SHA-256", new TextEncoder().encode(canonicalJson(proofOptions)),
+    ));
+    const documentHash = new Uint8Array(await crypto.subtle.digest(
+      "SHA-256", new TextEncoder().encode(canonicalJson(unsigned)),
+    ));
+    const input = new Uint8Array(proofHash.byteLength + documentHash.byteLength);
+    input.set(proofHash);
+    input.set(documentHash, proofHash.byteLength);
+    return input;
+  }
   return new TextEncoder().encode(canonicalJson({ document: unsigned, proofOptions }));
 }
 

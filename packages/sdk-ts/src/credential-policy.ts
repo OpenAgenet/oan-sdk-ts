@@ -9,7 +9,6 @@ export type HolderRelationshipMode = "subject" | "subject_or_controller" | "subj
 
 export interface CredentialTypePolicy {
   credentialType: string;
-  schemaVersion: string;
   schema: string;
   allowedCryptosuites: string[];
   issuerAuthorization: IssuerAuthorizationMode;
@@ -49,11 +48,13 @@ export function evaluateHolderRelationship(options: {
 }
 
 export function builtinCredentialPolicy(credentialType: string): CredentialTypePolicy | undefined {
+  const schema = credentialType === "OANVCIssuerAuthorizationCredential"
+    ? "https://www.openagenet.xyz/schemas/infrastructure-admission/vc-issuer-authorization-credential"
+    : `https://www.openagenet.xyz/schemas/credentials/${credentialType}.json`;
   const common = {
     credentialType,
-    schemaVersion: "1",
-    schema: `oan:schema:credential:${credentialType}:v1`,
-    allowedCryptosuites: ["Ed25519Signature2020", "SM2Signature2020"],
+    schema,
+    allowedCryptosuites: ["eddsa-jcs-2022"],
     allowedClaims: ["/credentialSubject/id", "/credentialStatus"],
     sensitiveClaims: [],
     maxPresentationSeconds: 60,

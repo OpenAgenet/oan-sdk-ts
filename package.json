@@ -39,9 +39,10 @@
   },
   "scripts": {
     "build": "node ./node_modules/typescript/bin/tsc -p tsconfig.build.json",
-    "prepack": "npm run build",
+    "prepack": "npm run build && npm run test:architecture",
     "typecheck": "node ./node_modules/typescript/bin/tsc --noEmit",
-    "test": "node ./node_modules/tsx/dist/cli.mjs tests/sdk-core-tests.ts && node ./node_modules/tsx/dist/cli.mjs tests/client-workflow-tests.ts && node ./node_modules/tsx/dist/cli.mjs tests/identity-store-node-tests.ts && node ./node_modules/tsx/dist/cli.mjs tests/standard-data-integrity-tests.ts && tsx --test tests/signer-injection.test.ts tests/identity-evidence.test.ts tests/registration-materials.test.ts tests/presentation-model.test.ts tests/presentation-data-integrity.test.ts tests/presentation-cross-language.test.ts tests/presentation-legacy-compat.test.ts tests/infrastructure-admission.test.ts"
+    "test": "npm run test:architecture && node ./node_modules/tsx/dist/cli.mjs tests/sdk-core-tests.ts && node ./node_modules/tsx/dist/cli.mjs tests/client-workflow-tests.ts && node ./node_modules/tsx/dist/cli.mjs tests/identity-store-node-tests.ts && node ./node_modules/tsx/dist/cli.mjs tests/standard-data-integrity-tests.ts && tsx --test tests/signer-injection.test.ts tests/identity-evidence.test.ts tests/registration-materials.test.ts tests/credential-data-integrity.test.ts tests/did-continuity.test.ts tests/presentation-model.test.ts tests/presentation-data-integrity.test.ts tests/presentation-cross-language.test.ts tests/presentation-format-rejection.test.ts tests/infrastructure-admission.test.ts",
+    "test:architecture": "node scripts/check-protocol-architecture.mjs"
   },
   "dependencies": {
     "@digitalbazaar/ed25519-signature-2020": "^5.4.0",

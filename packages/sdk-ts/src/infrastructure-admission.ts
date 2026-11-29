@@ -20,7 +20,7 @@ import {
   type VcIssuerAuthorizationPolicy,
 } from "../../protocol-types/src/infrastructure-admission.js";
 import {
-  OAN_EDDSA_JCS_2026,
+  EDDSA_JCS_2022,
   OAN_SM2_SM3_JCS_2026,
 } from "../../protocol-types/src/presentation.js";
 import type { OanSigner } from "../../protocol-types/src/signer.js";
@@ -157,13 +157,13 @@ export function validateVcIssuerAuthorizationCredentialShape(
     || !isDigest(subject.didDocumentHash)
     || !isDigest(subject.governancePolicyHash)
     || !isRecord(value.credentialStatus)
-    || value.credentialStatus.type !== "OANChainGovernanceBackedAuthorizationStatus2026"
+    || value.credentialStatus.type !== "OANCredentialStatus"
     || value.credentialStatus.credentialId !== value.id
     || value.credentialStatus.subjectDid !== subject.id
     || value.credentialStatus.issuerDid !== value.issuer
     || !schema
-    || schema.id !== "https://www.openagenet.xyz/schemas/infrastructure-admission/vc-issuer-authorization-credential-v1"
-    || schema.type !== "JsonSchema2020") {
+    || schema.id !== "https://www.openagenet.xyz/schemas/infrastructure-admission/vc-issuer-authorization-credential"
+    || schema.type !== "JsonSchema") {
     throw new Error("vc_issuer_credential_invalid");
   }
   validateVcIssuerAuthorizationPolicy({
@@ -288,7 +288,7 @@ function validateBinding(value: Record<string, unknown>): void {
 function validateProof(value: unknown, controller: unknown, purpose: string): void {
   if (!isRecord(value)) throw new Error("admission_node_signature_invalid");
   exactKeys(value, ["type", "cryptosuite", "verificationMethod", "proofPurpose", "proofValue"]);
-  if (value.type !== "DataIntegrityProof" || ![OAN_EDDSA_JCS_2026, OAN_SM2_SM3_JCS_2026].includes(String(value.cryptosuite) as never)
+  if (value.type !== "DataIntegrityProof" || ![EDDSA_JCS_2022, OAN_SM2_SM3_JCS_2026].includes(String(value.cryptosuite) as never)
     || value.proofPurpose !== purpose || !methodFor(value.verificationMethod, controller)
     || !bounded(value.proofValue, 2, 1024) || !/^z[1-9A-HJ-NP-Za-km-z]+$/.test(String(value.proofValue))) {
     throw new Error("admission_node_signature_invalid");

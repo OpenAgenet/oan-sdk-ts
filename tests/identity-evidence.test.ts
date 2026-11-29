@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash,createPrivateKey,sign} from 'node:crypto';
 import {encode} from 'base58-universal';
-import {createOanIdentityRecord,signDidDocumentProof,canonicalJson,hashDidDocumentWithProof,hashRegistrationPackageBinding,verifyIdentityEvidence,verifyPinnedRootPackage} from '../packages/sdk-ts/src/index.js';
+import {createJwkOanSigner,createOanIdentityRecord,signDidDocumentProof,signVerifiableCredential,canonicalJson,hashDidDocumentWithProof,hashRegistrationPackageBinding,verifyIdentityEvidence,verifyPinnedRootPackage} from '../packages/sdk-ts/src/index.js';
 
 async function fixture(prefixedDidHash=false){
   const resource=await createOanIdentityRecord({label:'evidence',kind:'agent',resourceType:'skill'});
@@ -25,10 +25,11 @@ async function fixture(prefixedDidHash=false){
   const proof=(identity:any,body:unknown)=>({type:'Ed25519Signature2020',verificationMethod:identity.verificationMethodId,creator:identity.verificationMethodId,
     proofPurpose:'assertionMethod',cryptoSuite:'ed25519-sha256',hashAlgorithm:'sha256',proofValue:'z'+encode(sign(null,Buffer.from(canonicalJson(body),'utf8'),createPrivateKey({key:identity.privateKeyJwk,format:'jwk'})))});
   pkg.rootProof={rootDid:root.did,packageClaims:claims,proof:proof(root,claims)};
-  const vc:any={issuer:registrar.did,type:['VerifiableCredential','OANResourceRegistrationCredential'],issuanceDate:new Date().toISOString(),
+  const unsignedVc:any={'@context':['https://www.w3.org/ns/credentials/v2','https://www.openagenet.xyz/ns/credentials'],id:`urn:uuid:${crypto.randomUUID()}`,issuer:registrar.did,type:['VerifiableCredential','OANResourceRegistrationCredential'],validFrom:new Date().toISOString(),
     credentialSubject:{id:resource.did,registrarDid:registrar.did,packageVersion:pkg.packageVersion,didDocumentHash:prefixedDidHash?pkg.didDocumentHash.slice(7):pkg.didDocumentHash,metadataHash:pkg.metadataHash,packageHash:pkg.packageHash}};
-  vc.proof=proof(registrar,vc);
-  return {resignVc(){const {proof:previous,...unsigned}=vc;vc.proof={...previous,proofValue:proof(registrar,unsigned).proofValue};},
+  const registrarSigner=await createJwkOanSigner(registrar.verificationMethodId,registrar.privateKeyJwk);
+  const vc:any=await signVerifiableCredential(unsignedVc,registrarSigner);
+  return {async resignVc(){const {proof:previous,...unsigned}=vc;vc.proof=(await signVerifiableCredential(unsigned,registrarSigner,previous.created)).proof;},
     input:{expectedDid:resource.did,didDocument:doc,resourcePackage:pkg,registrationVc:vc},policy:{anchor:{rootDid:root.did,verificationMethod:root.verificationMethodId,publicKeyJwk:root.publicKeyJwk},
     observedAt:new Date().toISOString(),maxAgeMs:60000,requirePrivateVc:true,registrar:{did:registrar.did,verificationMethod:registrar.verificationMethodId,publicKeyJwk:registrar.publicKeyJwk}}};
 }
@@ -43,22 +44,22 @@ test('optional private VC is not required for public L1; supplied invalid VC sti
   assert.equal((await verifyIdentityEvidence(input,{...policy,registrar:undefined})).valid,false);
 });
 
-const vcChanges:Record<string,(vc:any)=>void>={
-  'wrong subject':vc=>{vc.credentialSubject.id='did:oan:other';},
-  'wrong registrar':vc=>{vc.credentialSubject.registrarDid='did:oan:other';},
-  'wrong verification method':vc=>{vc.proof.verificationMethod='did:oan:other#key-1';},
-  'wrong purpose':vc=>{vc.proof.proofPurpose='authentication';},
-  'wrong credential type':vc=>{vc.type=['VerifiableCredential'];},
-  'wrong document hash':vc=>{vc.credentialSubject.didDocumentHash='00';},
-  'wrong metadata hash':vc=>{vc.credentialSubject.metadataHash='00';},
-  'wrong package hash':vc=>{vc.credentialSubject.packageHash='00';},
-  'invalid issuance':vc=>{vc.issuanceDate='invalid';},
-  'future issuance':vc=>{vc.issuanceDate='2099-01-01T00:00:00Z';},
-  'expired credential':vc=>{vc.expirationDate='2000-01-01T00:00:00Z';},
-  'unknown proof type':vc=>{vc.proof.type='UnknownProof';},
+const vcChanges:Record<string,{change:(vc:any)=>void;resign:boolean}>={
+  'wrong subject':{change:vc=>{vc.credentialSubject.id='did:oan:other';},resign:true},
+  'wrong registrar':{change:vc=>{vc.credentialSubject.registrarDid='did:oan:other';},resign:true},
+  'wrong verification method':{change:vc=>{vc.proof.verificationMethod='did:oan:other#key-1';},resign:false},
+  'wrong purpose':{change:vc=>{vc.proof.proofPurpose='authentication';},resign:false},
+  'wrong credential type':{change:vc=>{vc.type=['VerifiableCredential'];},resign:true},
+  'wrong document hash':{change:vc=>{vc.credentialSubject.didDocumentHash='00';},resign:true},
+  'wrong metadata hash':{change:vc=>{vc.credentialSubject.metadataHash='00';},resign:true},
+  'wrong package hash':{change:vc=>{vc.credentialSubject.packageHash='00';},resign:true},
+  'invalid issuance':{change:vc=>{vc.validFrom='invalid';},resign:false},
+  'future issuance':{change:vc=>{vc.validFrom='2099-01-01T00:00:00Z';},resign:false},
+  'expired credential':{change:vc=>{vc.validUntil='2000-01-01T00:00:00Z';},resign:false},
+  'unknown proof type':{change:vc=>{vc.proof.type='UnknownProof';},resign:false},
 };
-for(const [name,change] of Object.entries(vcChanges))test('private VC independently rejects '+name,async()=>{
-  const {input,policy,resignVc}=await fixture();change(input.registrationVc);resignVc();
+for(const [name,{change,resign}] of Object.entries(vcChanges))test('private VC independently rejects '+name,async()=>{
+  const {input,policy,resignVc}=await fixture();change(input.registrationVc);if(resign)await resignVc();
   const report=await verifyIdentityEvidence(input,policy);
   assert.equal(report.valid,false);assert.equal(report.checks.find(c=>c.name==='privateVc')?.status,'failed');
   assert.equal(report.checks.find(c=>c.name==='registrationTrust')?.status,'passed','public Root evidence remains valid');
@@ -114,12 +115,12 @@ test('Registrar VC hash prefix equivalence is strict for all three bindings', as
   const {input,policy,resignVc}=await fixture();
   for (const field of ['didDocumentHash','metadataHash','packageHash'])
     input.registrationVc.credentialSubject[field]='sha256:'+input.registrationVc.credentialSubject[field];
-  resignVc();
+  await resignVc();
   assert.equal((await verifyIdentityEvidence(input,policy)).valid,true);
   for (const invalid of ['sha256:ABCDEF', 'sha256:'.concat('0'.repeat(64)), 'sha512:'.concat('0'.repeat(64))]) {
     const original=input.registrationVc.credentialSubject.metadataHash;
     input.registrationVc.credentialSubject.metadataHash=invalid;
-    resignVc();
+    await resignVc();
     assert.equal((await verifyIdentityEvidence(input,policy)).checks.find(c=>c.name==='privateVc')?.status,'failed');
     input.registrationVc.credentialSubject.metadataHash=original;
   }
@@ -134,7 +135,7 @@ test('evidence snapshots caller data and policy before awaiting crypto',async()=
   assert.equal((await pending).valid,true);
 });
 
-test('untrusted evidence rejects secrets, excessive depth/size, unknown context and unknown proof profile',async()=>{
+test('untrusted evidence rejects secrets, excessive depth, unknown context and invalid VC proof',async()=>{
   const {input,policy}=await fixture();
   for(const change of [
     (v:any)=>{v.didDocument.privateKeyJwk={d:'never-public'};},
@@ -145,7 +146,6 @@ test('untrusted evidence rejects secrets, excessive depth/size, unknown context 
     (v:any)=>{v.registrationVc.proof.proofValue='z111';},
   ]){const candidate=structuredClone(input);change(candidate);const report=await verifyIdentityEvidence(candidate,policy);assert.equal(report.valid,false);assert(!JSON.stringify(report).includes('never-public'));}
   assert.equal((await verifyIdentityEvidence(input,{...policy,now:NaN})).valid,false);
-  assert.equal((await verifyIdentityEvidence(input,{...policy,registrar:{...policy.registrar,proofProfile:'unknown' as any}})).valid,false);
   const previous=globalThis.fetch;let requests=0;globalThis.fetch=(async()=>{requests++;throw new Error('unexpected network');}) as typeof fetch;
   try{const bad=structuredClone(input);(bad.didDocument['@context'] as string[]).push('https://untrusted.invalid/context');assert.equal((await verifyIdentityEvidence(bad,policy)).valid,false);assert.equal(requests,0);}
   finally{globalThis.fetch=previous;}

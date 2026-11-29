@@ -41,7 +41,6 @@ import {
   verifyCandidateMatchesPackage,
   hasDidOanSemanticConflict,
   canonicalJson,
-  createMinimalVerifiablePresentation,
   hashRegistrationPackageBinding,
   hashDidDocumentWithProof,
   didDocumentSignatureInput,
@@ -49,7 +48,6 @@ import {
   finalizeRegistrationUpdateSubmissionWithProof,
   getRegistrationExternalIdentifierIds,
   parseDidOan,
-  parseMinimalVerifiablePresentation,
   signDidDocumentProof,
   verifyResourcePackageShape,
 } from "../packages/sdk-ts/src/index.js";
@@ -654,16 +652,6 @@ assert(
   getRegistrationExternalIdentifierIds(noExternalIdDocument).length === 0,
   "external identifiers should remain optional",
 );
-const presentation = createMinimalVerifiablePresentation({
-  holder: subjectIdentity.did,
-  verifiableCredential: [
-    {
-      type: ["VerifiableCredential", "OANRegistrationCredential"],
-      credentialSubject: { id: agentIdentity.did },
-    },
-  ],
-});
-assert(parseMinimalVerifiablePresentation(presentation).holder === subjectIdentity.did, "VP holder mismatch");
 const identitySubmission = createRegistrationSubmissionFromIdentity(agentIdentity, {
   manifestUrl: "https://example.org/skills/sdk-test.json",
   packageHash: "sha256:sdk-test-package",

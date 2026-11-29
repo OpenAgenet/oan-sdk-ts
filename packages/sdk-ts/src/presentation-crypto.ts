@@ -6,16 +6,16 @@
 import { decode as base58Decode, encode as base58Encode } from "base58-universal";
 import { sm2 } from "sm-crypto";
 import {
-  OAN_EDDSA_JCS_2026,
+  EDDSA_JCS_2022,
   OAN_SM2_SM3_JCS_2026,
   type OanPresentationProof,
 } from "../../protocol-types/src/presentation.js";
 import type { OanSigner } from "../../protocol-types/src/signer.js";
 
-export type OanCryptosuite = typeof OAN_EDDSA_JCS_2026 | typeof OAN_SM2_SM3_JCS_2026;
+export type OanCryptosuite = typeof EDDSA_JCS_2022 | typeof OAN_SM2_SM3_JCS_2026;
 
 export function cryptosuiteForSigner(signer: OanSigner): OanCryptosuite {
-  return signer.algorithm === "Ed25519" ? OAN_EDDSA_JCS_2026 : OAN_SM2_SM3_JCS_2026;
+  return signer.algorithm === "Ed25519" ? EDDSA_JCS_2022 : OAN_SM2_SM3_JCS_2026;
 }
 
 export async function signPreparedMultibase(signer: OanSigner, input: Uint8Array): Promise<string> {
@@ -45,7 +45,7 @@ export async function verifyPreparedMultibase(
 }
 
 export function proofCryptosuite(proof: Pick<OanPresentationProof, "cryptosuite">): OanCryptosuite {
-  if (proof.cryptosuite !== OAN_EDDSA_JCS_2026 && proof.cryptosuite !== OAN_SM2_SM3_JCS_2026) {
+  if (proof.cryptosuite !== EDDSA_JCS_2022 && proof.cryptosuite !== OAN_SM2_SM3_JCS_2026) {
     throw new Error("unsupported_presentation_cryptosuite");
   }
   return proof.cryptosuite;
@@ -57,7 +57,7 @@ async function verifyPreparedInput(
   signature: Uint8Array,
   publicKeyJwk: Record<string, unknown>,
 ): Promise<boolean> {
-  if (cryptosuite === OAN_EDDSA_JCS_2026) {
+  if (cryptosuite === EDDSA_JCS_2022) {
     if (publicKeyJwk.kty !== "OKP" || publicKeyJwk.crv !== "Ed25519"
       || typeof publicKeyJwk.x !== "string" || "d" in publicKeyJwk) return false;
     try {

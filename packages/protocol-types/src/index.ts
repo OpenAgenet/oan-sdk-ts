@@ -184,20 +184,19 @@ export interface DidOanDataIntegrityProof {
 }
 
 export interface DidOanVerifiableCredential {
-  id?: string;
+  id: string;
   "@context": [
-    "https://www.w3.org/2018/credentials/v1",
-    "https://openagenet.xyz/did-oan-specs/v1",
-    "https://w3id.org/security/suites/ed25519-2020/v1",
+    "https://www.w3.org/ns/credentials/v2",
+    "https://www.openagenet.xyz/ns/credentials",
   ];
   type: string[];
   issuer: string;
-  issuanceDate: string;
-  expirationDate?: string;
+  validFrom: string;
+  validUntil?: string;
   credentialSubject: Record<string, unknown>;
   credentialStatus?: Record<string, unknown>;
   credentialSchema?: Record<string, unknown>;
-  proof: DidOanDataIntegrityProof;
+  proof: DataIntegrityProof;
 }
 
 export type DidOanDocumentLoader = (url: string) => Promise<{
@@ -525,22 +524,21 @@ export function parseDidOanVerifiableCredential(
       "@context",
       "type",
       "issuer",
-      "issuanceDate",
-      "expirationDate",
+      "validFrom",
+      "validUntil",
       "credentialSubject",
       "credentialStatus",
       "credentialSchema",
       "proof",
     ],
-    "legacy_oan_profile_credential_field",
+    "unsupported_oan_credential_field",
   );
   const contexts = credential["@context"];
   if (
     !Array.isArray(contexts) ||
-    contexts.length !== 3 ||
-    contexts[0] !== "https://www.w3.org/2018/credentials/v1" ||
-    contexts[1] !== "https://openagenet.xyz/did-oan-specs/v1" ||
-    contexts[2] !== "https://w3id.org/security/suites/ed25519-2020/v1"
+    contexts.length !== 2 ||
+    contexts[0] !== "https://www.w3.org/ns/credentials/v2" ||
+    contexts[1] !== "https://www.openagenet.xyz/ns/credentials"
   ) {
     throw new Error("invalid_oan_profile_credential_context");
   }
@@ -551,14 +549,18 @@ export function parseDidOanVerifiableCredential(
     !/^did:oan:[1-9A-HJ-NP-Za-km-z]{5}:[1-9A-HJ-NP-Za-km-z]{32}$/.test(
       credential.issuer,
     ) ||
-    typeof credential.issuanceDate !== "string" ||
+    typeof credential.validFrom !== "string" ||
     !credential.credentialSubject ||
     typeof credential.credentialSubject !== "object"
   ) {
     throw new Error("invalid_oan_profile_credential");
   }
-  const proof = parseDidOanDataIntegrityProof(credential.proof);
-  if (proof.verificationMethod !== `${credential.issuer}#key-1`) {
+  const proof = credential.proof as Record<string, unknown>;
+  if (proof.type !== "DataIntegrityProof" || proof.cryptosuite !== "eddsa-jcs-2022"
+    || proof.proofPurpose !== "assertionMethod" || typeof proof.proofValue !== "string"
+    || !proof.proofValue.startsWith("z")
+    || typeof proof.verificationMethod !== "string"
+    || !proof.verificationMethod.startsWith(`${credential.issuer}#`)) {
     throw new Error("invalid_oan_profile_credential_proof");
   }
   return credential as unknown as DidOanVerifiableCredential;
@@ -817,11 +819,11 @@ export interface OanSelfClaimedCapabilityCredentialSubject {
 
 export interface OanVerifiableCredential {
   "@context": string | string[];
-  id?: string;
+  id: string;
   type: ["VerifiableCredential", OanCredentialType];
   issuer: string;
-  issuanceDate: string;
-  expirationDate?: string;
+  validFrom: string;
+  validUntil?: string;
   credentialSubject: Record<string, unknown>;
   credentialStatus?: OanCredentialStatusReference;
   credentialSchema?: { id: string; type: string; [key: string]: unknown };
@@ -843,8 +845,8 @@ export interface OanVcIssuerAuthorizationCredential
   };
   credentialStatus: OanCredentialStatusReference;
   credentialSchema: {
-    id: "https://www.openagenet.xyz/schemas/infrastructure-admission/vc-issuer-authorization-credential-v1";
-    type: "JsonSchema2020";
+    id: "https://www.openagenet.xyz/schemas/infrastructure-admission/vc-issuer-authorization-credential";
+    type: "JsonSchema";
   };
 }
 

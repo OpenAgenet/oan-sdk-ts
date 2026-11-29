@@ -15,7 +15,7 @@ import {
 } from "../packages/sdk-ts/src/index.js";
 
 async function fixture() {
-  return JSON.parse(await readFile(new URL("../../oan-protocol-common/test-fixtures/vp/oan-vp-v1-cross-language.json", import.meta.url), "utf8"));
+  return JSON.parse(await readFile(new URL("../../oan-protocol-common/test-fixtures/vp/oan-vp-cross-language.json", import.meta.url), "utf8"));
 }
 
 test("frozen Ed25519 VP fixture verifies byte-for-byte", async () => {
@@ -52,7 +52,7 @@ test("unknown cryptosuite is rejected without fallback", async () => {
 
 test("Rust SM2 fixture verifies with the TypeScript provider", async () => {
   const vector = JSON.parse(await readFile(
-    new URL("../../oan-protocol-common/test-fixtures/vp/oan-vp-v1-sm2.json", import.meta.url),
+    new URL("../../oan-protocol-common/test-fixtures/vp/oan-vp-sm2.json", import.meta.url),
     "utf8",
   ));
   const input = new TextEncoder().encode(canonicalJson({

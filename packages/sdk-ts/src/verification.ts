@@ -3,10 +3,16 @@
 // Initial author: JINLIANG XU
 // Email: jlxufly@gmail.com
 
-import { didOanDefaultDocumentLoader, verifyDidOanDataIntegrity, type DidDocument, type DidOanDocumentLoader, type IdentityVerificationReport } from "../../protocol-types/src/index.js";
+import {
+  didOanDefaultDocumentLoader,
+  verifyDidOanDataIntegrity,
+  type DidDocument,
+  type DidOanDocumentLoader,
+  type IdentityVerificationReport,
+} from "../../protocol-types/src/index.js";
 import type { ResourcePackage } from "../../protocol-types/src/index.js";
 import { decode as base58Decode } from "base58-universal";
-import { canonicalJson, hashDidDocumentWithProof, hashRegistrationPackageBinding, verifyResourcePackageShape } from "./index.js";
+import { canonicalJson, hashDidDocumentWithProof, hashRegistrationPackageBinding, verifyResourcePackageShape, verifyVerifiableCredential } from "./index.js";
 
 export interface PinnedRootAnchor {
   rootDid: string;
@@ -28,7 +34,7 @@ export interface IdentityEvidencePolicy {
   maxAgeMs: number;
   now?: number;
   requirePrivateVc?: boolean;
-  registrar?: { did: string; verificationMethod: string; publicKeyJwk: Record<string, unknown>; documentLoader?: DidOanDocumentLoader; proofProfile?: "registrar-canonical-v1" | "data-integrity" };
+  registrar?: { did: string; verificationMethod: string; publicKeyJwk: Record<string, unknown> };
 }
 
 /** L1 report: a pinned Root snapshot is not live governance or controller consent.
@@ -39,10 +45,7 @@ export async function verifyIdentityEvidence(input: IdentityEvidenceInput, polic
     // Snapshot before the first await; callers cannot change the evidence or trust policy mid-check.
     const {registrar, ...rest} = policy;
     const pinned: IdentityEvidencePolicy = structuredClone({...rest, registrar: undefined});
-    if (registrar) {
-      const {documentLoader, ...config} = registrar;
-      pinned.registrar = {...structuredClone(config), documentLoader};
-    }
+    if (registrar) pinned.registrar = structuredClone(registrar);
     assertBoundedEvidence(input);
     return await inspectIdentityEvidence(structuredClone(input), pinned);
   }
@@ -113,21 +116,9 @@ async function inspectIdentityEvidence(input: IdentityEvidenceInput, policy: Ide
         || subject.packageVersion !== pkg.packageVersion || !sameHash(subject.didDocumentHash, pkg.didDocumentHash)
         || !sameHash(subject.metadataHash, pkg.metadataHash) || !sameHash(subject.packageHash, pkg.packageHash)) throw new Error();
       const now = policy.now ?? Date.now();
-      if (!Number.isFinite(Date.parse(vc.issuanceDate)) || Date.parse(vc.issuanceDate) > now + 30000
-        || (vc.expirationDate && (!Number.isFinite(Date.parse(vc.expirationDate)) || Date.parse(vc.expirationDate) <= now))) throw new Error();
-      if (policy.registrar.proofProfile === 'data-integrity') {
-        await verifyDidOanDataIntegrity(vc, policy.registrar.publicKeyJwk, {documentLoader: policy.registrar.documentLoader});
-      } else {
-        if (policy.registrar.proofProfile !== undefined && policy.registrar.proofProfile !== 'registrar-canonical-v1') throw new Error();
-        // Current Registrar sign_credential signs canonical unsigned JSON (not a JSON-LD proof).
-        const unsigned = structuredClone(vc); delete unsigned.proof;
-        const jwk = policy.registrar.publicKeyJwk as JsonWebKey;
-        if (jwk.kty !== 'OKP' || jwk.crv !== 'Ed25519' || jwk.d || vc.proof?.type !== 'Ed25519Signature2020'
-          || typeof vc.proof?.proofValue !== 'string' || !vc.proof.proofValue.startsWith('z')) throw new Error();
-        const key = await crypto.subtle.importKey('jwk', jwk, {name:'Ed25519'}, false, ['verify']);
-        if (!await crypto.subtle.verify('Ed25519', key, new Uint8Array(base58Decode(vc.proof.proofValue.slice(1))),
-          new TextEncoder().encode(canonicalJson(unsigned)))) throw new Error();
-      }
+      if (!Number.isFinite(Date.parse(vc.validFrom)) || Date.parse(vc.validFrom) > now + 30000
+        || (vc.validUntil && (!Number.isFinite(Date.parse(vc.validUntil)) || Date.parse(vc.validUntil) <= now))) throw new Error();
+      await verifyVerifiableCredential(vc, policy.registrar.publicKeyJwk);
       add('privateVc', 'passed');
     } catch { add('privateVc', 'failed', 'registration_vc_invalid'); }
   } else add('privateVc', 'not_checked', input.registrationVc === undefined ? 'not_supplied' : 'trusted_registrar_required');

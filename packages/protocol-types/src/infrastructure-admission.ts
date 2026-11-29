@@ -126,8 +126,8 @@ export interface InfrastructureAdmissionRequestBinding {
   verificationMethodId: string;
   role: InfrastructureNodeRole;
   challengeRequestDigest: string;
-  vpCryptosuite: "oan-eddsa-jcs-2026" | "oan-sm2-sm3-jcs-2026";
-  credentialCryptosuites: ("oan-eddsa-jcs-2026" | "oan-sm2-sm3-jcs-2026")[];
+  vpCryptosuite: "eddsa-jcs-2022" | "oan-sm2-sm3-jcs-2026";
+  credentialCryptosuites: ("eddsa-jcs-2022" | "oan-sm2-sm3-jcs-2026")[];
   maxPresentationBytes: number;
   maxCredentials: number;
 }

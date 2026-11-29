@@ -4,9 +4,9 @@
 // Email: jlxufly@gmail.com
 
 import {
-  OAN_VP_REQUEST_PROFILE_V1,
-  OAN_PRESENTATION_REQUEST_SIGNATURE_V1,
-  OAN_EDDSA_JCS_2026,
+  OAN_VP_REQUEST_PROFILE,
+  OAN_PRESENTATION_REQUEST_SIGNATURE,
+  EDDSA_JCS_2022,
   OAN_SM2_SM3_JCS_2026,
   OanVpError,
   type OanCredentialRequirement,
@@ -47,7 +47,7 @@ export interface CreatePresentationRequestOptions {
 
 export function createPresentationRequest(options: CreatePresentationRequestOptions): OanPresentationRequest {
   const request: OanPresentationRequest = {
-    profile: OAN_VP_REQUEST_PROFILE_V1,
+    profile: OAN_VP_REQUEST_PROFILE,
     requestId: options.requestId,
     verifier: options.verifier,
     expectedHolder: options.expectedHolder,
@@ -145,7 +145,7 @@ export function parseSignedPresentationRequestJson(input: string): OanSignedPres
 export function presentationRequestSignatureInput(request: OanPresentationRequest): Uint8Array {
   validatePresentationRequest(request);
   return new TextEncoder().encode(canonicalJson({
-    profile: OAN_PRESENTATION_REQUEST_SIGNATURE_V1,
+    profile: OAN_PRESENTATION_REQUEST_SIGNATURE,
     request,
   }));
 }
@@ -156,7 +156,7 @@ function validateSignedPresentationRequestShape(signed: OanSignedPresentationReq
   const proof = signed.signature;
   if (Object.keys(proof).some(key => !["type", "cryptosuite", "verificationMethod", "proofPurpose", "proofValue"].includes(key))
     || proof.type !== "DataIntegrityProof"
-    || ![OAN_EDDSA_JCS_2026, OAN_SM2_SM3_JCS_2026].includes(proof.cryptosuite)
+    || ![EDDSA_JCS_2022, OAN_SM2_SM3_JCS_2026].includes(proof.cryptosuite)
     || proof.proofPurpose !== "authentication"
     || !proof.verificationMethod.startsWith(`${signed.request.verifier}#`)
     || !bounded(proof.verificationMethod, 1, 1024)
@@ -167,7 +167,7 @@ function validateSignedPresentationRequestShape(signed: OanSignedPresentationReq
 }
 
 export function validatePresentationRequest(request: OanPresentationRequest): void {
-  if (request.profile !== OAN_VP_REQUEST_PROFILE_V1) throw new OanVpError("vp_profile_unsupported");
+  if (request.profile !== OAN_VP_REQUEST_PROFILE) throw new OanVpError("vp_profile_unsupported");
   if (!bounded(request.requestId, 1, 256) || !bounded(request.verifier, 1, 512)
     || !bounded(request.expectedHolder, 1, 512) || !bounded(request.audience, 1, 512)
     || !bounded(request.purpose, 1, 128) || !bounded(request.challenge, 16, 512)
@@ -321,10 +321,10 @@ function validateRequestBinding(binding: OanRequestBinding, expectedHolder?: str
       || (expectedHolder !== undefined && !value.verificationMethodId.startsWith(`${expectedHolder}#`))
       || !["registrar", "discovery", "vc_issuer"].includes(value.role)
       || !/^sha256:[0-9a-f]{64}$/.test(value.challengeRequestDigest)
-      || ![OAN_EDDSA_JCS_2026, OAN_SM2_SM3_JCS_2026].includes(value.vpCryptosuite)
+      || ![EDDSA_JCS_2022, OAN_SM2_SM3_JCS_2026].includes(value.vpCryptosuite)
       || !Array.isArray(value.credentialCryptosuites) || value.credentialCryptosuites.length === 0
       || value.credentialCryptosuites.length > 64 || new Set(value.credentialCryptosuites).size !== value.credentialCryptosuites.length
-      || value.credentialCryptosuites.some(suite => ![OAN_EDDSA_JCS_2026, OAN_SM2_SM3_JCS_2026].includes(suite))
+      || value.credentialCryptosuites.some(suite => ![EDDSA_JCS_2022, OAN_SM2_SM3_JCS_2026].includes(suite))
       || !Number.isSafeInteger(value.maxPresentationBytes) || value.maxPresentationBytes <= 0 || value.maxPresentationBytes > 16 * 1024 * 1024
       || !Number.isSafeInteger(value.maxCredentials) || value.maxCredentials <= 0 || value.maxCredentials > 256) {
       throw new OanVpError("vp_malformed");

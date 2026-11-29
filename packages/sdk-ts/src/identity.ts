@@ -14,6 +14,7 @@ import type {
   SubjectControlProofBundle,
 } from "../../protocol-types/src/index.js";
 import { encode as base58Encode } from "base58-universal";
+import { decode as base64urlDecode } from "base64url-universal";
 import { createResourceDidDocumentDraft } from "./index.js";
 import { hashDidDocumentWithProof, hashRegistrationPackageBinding } from "./index.js";
 import { signDidOanDataIntegrity } from "../../protocol-types/src/index.js";
@@ -195,6 +196,12 @@ export async function createOanIdentityRecord(
   }
   const keyPair = await generateEd25519JwkPair();
   const verificationMethodId = `${did}#key-1`;
+  const multikeyMethodId = `${did}#key-multikey`;
+  const publicKey = base64urlDecode(String(keyPair.publicKeyJwk.x));
+  const multicodecKey = new Uint8Array(publicKey.byteLength + 2);
+  multicodecKey.set([0xed, 0x01]);
+  multicodecKey.set(publicKey, 2);
+  const publicKeyMultibase = `z${base58Encode(multicodecKey)}`;
   const didDocument = createResourceDidDocumentDraft({
     resourceDid: did,
     resourceType: options.resourceType,
@@ -220,6 +227,14 @@ export async function createOanIdentityRecord(
       publicKeyJwk: keyPair.publicKeyJwk,
       publicKeyMultibase: undefined,
     };
+    didDocument.verificationMethod.push({
+      id: multikeyMethodId,
+      type: "Multikey",
+      controller: did,
+      publicKeyMultibase,
+    });
+    didDocument.authentication = [...new Set([...(didDocument.authentication ?? []), multikeyMethodId])];
+    didDocument.assertionMethod = [...new Set([...(didDocument.assertionMethod ?? []), multikeyMethodId])];
   }
   const createdAt = new Date().toISOString();
   const record = {
@@ -387,6 +402,10 @@ export function createRegistrationSubmissionFromIdentity(
       publicKeyJwk: record.publicKeyJwk,
       publicKeyMultibase: undefined,
     };
+    draft.verificationMethod.push(...(record.didDocument.verificationMethod ?? []).slice(1).map(method => structuredClone(method)));
+    draft.authentication = [...(record.didDocument.authentication ?? [record.verificationMethodId])];
+    draft.assertionMethod = [...(record.didDocument.assertionMethod ?? [record.verificationMethodId])];
+    draft.capabilityInvocation = [...(record.didDocument.capabilityInvocation ?? [record.verificationMethodId])];
   }
   draft.oanMetadata = {
     ...(draft.oanMetadata ?? {
@@ -661,18 +680,19 @@ export async function signDidDocumentProof(
   }
   const methodId = identity.verificationMethodId;
   const { proof: _ignoredProof, ...documentWithoutProof } = document;
+  const existingMethods = document.verificationMethod ?? [];
+  const primaryMethod = {
+    id: methodId,
+    type: "Ed25519VerificationKey2020",
+    controller: identity.did,
+    publicKeyJwk: identity.publicKeyJwk,
+  };
   const unsigned: DidDocument = {
     ...documentWithoutProof,
     controller: document.controller ?? identity.did,
-    verificationMethod: [
-      ...(document.verificationMethod ?? []).filter((method) => method.id !== methodId),
-      {
-        id: methodId,
-        type: "Ed25519VerificationKey2020",
-        controller: identity.did,
-      publicKeyJwk: identity.publicKeyJwk,
-      },
-    ],
+    verificationMethod: existingMethods.some(method => method.id === methodId)
+      ? existingMethods.map(method => method.id === methodId ? primaryMethod : method)
+      : [...existingMethods, primaryMethod],
     assertionMethod: Array.from(new Set([...(document.assertionMethod ?? []), methodId])),
   };
   return await signDidOanDataIntegrity(
@@ -738,6 +758,7 @@ function sanitizeControllerDidDocument(record: OanIdentityRecord): DidDocument {
       publicKeyJwk: record.publicKeyJwk,
       publicKeyMultibase: undefined,
     },
+    ...(record.didDocument.verificationMethod ?? []).slice(1).map(method => structuredClone(method)),
   ];
   didDocument.authentication = didDocument.authentication?.length
     ? didDocument.authentication

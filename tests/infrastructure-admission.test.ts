@@ -274,10 +274,10 @@ test("VC Issuer grants require governance scope and a matching status endpoint",
 
 test("VC Issuer authorization credential shape is role and Schema specific", () => {
   const credential: OanVcIssuerAuthorizationCredential = {
-    "@context": ["https://www.w3.org/ns/credentials/v2"],
+    "@context": ["https://www.w3.org/ns/credentials/v2", "https://www.openagenet.xyz/ns/credentials"],
     type: ["VerifiableCredential", "OANVCIssuerAuthorizationCredential"],
     issuer: verifierDid,
-    issuanceDate: "2026-11-28T10:00:00Z",
+    validFrom: "2026-11-28T10:00:00Z",
     credentialSubject: {
       id: holderDid,
       role: "vc_issuer",
@@ -303,8 +303,9 @@ test("VC Issuer authorization credential shape is role and Schema specific", () 
       type: "JsonSchema",
     },
     proof: {
-      type: "DataIntegrityProof", cryptosuite: "eddsa-jcs-2026", created: "2026-11-28T10:00:00Z",
-      verificationMethod: `${verifierDid}#key-1`, proofPurpose: "assertionMethod", proofValue: "zProof",
+      "@context": ["https://www.w3.org/ns/credentials/v2", "https://www.openagenet.xyz/ns/credentials"],
+      type: "DataIntegrityProof", cryptosuite: "eddsa-jcs-2022", created: "2026-11-28T10:00:00Z",
+      verificationMethod: `${verifierDid}#key-multikey`, proofPurpose: "assertionMethod", proofValue: "zProof",
     },
   };
   validateVcIssuerAuthorizationCredentialShape(credential);
@@ -331,6 +332,37 @@ test("VC Issuer authorization credential shape is role and Schema specific", () 
     ...credential,
     credentialStatus: { ...credential.credentialStatus, credentialId: "urn:oan:vc:other" },
   }), /vc_issuer_credential_invalid/);
+  assert.throws(() => validateVcIssuerAuthorizationCredentialShape({
+    ...credential,
+    issuanceDate: credential.validFrom,
+  } as never), /vc_issuer_credential_invalid/);
+  for (const invalid of [
+    {
+      ...credential,
+      "@context": ["https://www.openagenet.xyz/ns/credentials", "https://www.w3.org/ns/credentials/v2"],
+    },
+    {
+      ...credential,
+      proof: { ...credential.proof, "@context": undefined },
+    },
+    {
+      ...credential,
+      proof: { ...credential.proof, cryptosuite: "eddsa-jcs-2026" },
+    },
+    {
+      ...credential,
+      proof: { ...credential.proof, verificationMethod: `${holderDid}#key-multikey` },
+    },
+    {
+      ...credential,
+      credentialSchema: undefined,
+    },
+  ]) {
+    assert.throws(
+      () => validateVcIssuerAuthorizationCredentialShape(invalid as never),
+      /vc_issuer_credential_invalid/,
+    );
+  }
 });
 
 test("capability and challenge contracts reject downgrade, duplication, oversize, and tampering", async () => {

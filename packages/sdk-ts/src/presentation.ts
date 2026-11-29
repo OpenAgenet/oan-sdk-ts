@@ -95,6 +95,7 @@ export async function signVerifiablePresentation(options: {
   }
   await verifyPresentationBindingsInternal(options.presentation, options.request, false);
   const proofOptions = {
+    "@context": [...OAN_VP_CONTEXTS] as [...typeof OAN_VP_CONTEXTS],
     type: "DataIntegrityProof" as const,
     cryptosuite: cryptosuiteForSigner(options.signer),
     created: options.created,
@@ -244,8 +245,11 @@ function validatePresentationContextShape(context: OanVerifiablePresentation["pr
 }
 
 function validateProofShape(proof: OanPresentationProof): void {
-  const allowed = new Set(["type", "cryptosuite", "created", "verificationMethod", "proofPurpose", "challenge", "domain", "proofValue"]);
+  const allowed = new Set(["@context", "type", "cryptosuite", "created", "verificationMethod", "proofPurpose", "challenge", "domain", "proofValue"]);
   if (!isRecord(proof) || Object.keys(proof).some(key => !allowed.has(key))
+    || !Array.isArray(proof["@context"])
+    || proof["@context"].length !== OAN_VP_CONTEXTS.length
+    || proof["@context"].some((entry, index) => entry !== OAN_VP_CONTEXTS[index])
     || proof.type !== "DataIntegrityProof" || ![EDDSA_JCS_2022, OAN_SM2_SM3_JCS_2026].includes(proof.cryptosuite)
     || proof.proofPurpose !== "authentication" || typeof proof.created !== "string" || !Number.isFinite(Date.parse(proof.created))
     || !bounded(proof.verificationMethod, 1, 1024)

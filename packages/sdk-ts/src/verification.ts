@@ -12,7 +12,7 @@ import {
 } from "../../protocol-types/src/index.js";
 import type { ResourcePackage } from "../../protocol-types/src/index.js";
 import { decode as base58Decode } from "base58-universal";
-import { canonicalJson, hashDidDocumentWithProof, hashRegistrationPackageBinding, verifyResourcePackageShape, verifyVerifiableCredential } from "./index.js";
+import { canonicalJson, hashDidDocumentWithProof, hashRegistrationPackageBinding, verifyResourcePackageShape, verifyVerifiableCredentialWithDidDocument } from "./index.js";
 
 export interface PinnedRootAnchor {
   rootDid: string;
@@ -34,7 +34,7 @@ export interface IdentityEvidencePolicy {
   maxAgeMs: number;
   now?: number;
   requirePrivateVc?: boolean;
-  registrar?: { did: string; verificationMethod: string; publicKeyJwk: Record<string, unknown> };
+  registrar?: { did: string; verificationMethod: string; didDocument: DidDocument };
 }
 
 /** L1 report: a pinned Root snapshot is not live governance or controller consent.
@@ -118,7 +118,7 @@ async function inspectIdentityEvidence(input: IdentityEvidenceInput, policy: Ide
       const now = policy.now ?? Date.now();
       if (!Number.isFinite(Date.parse(vc.validFrom)) || Date.parse(vc.validFrom) > now + 30000
         || (vc.validUntil && (!Number.isFinite(Date.parse(vc.validUntil)) || Date.parse(vc.validUntil) <= now))) throw new Error();
-      await verifyVerifiableCredential(vc, policy.registrar.publicKeyJwk);
+      await verifyVerifiableCredentialWithDidDocument(vc, policy.registrar.didDocument);
       add('privateVc', 'passed');
     } catch { add('privateVc', 'failed', 'registration_vc_invalid'); }
   } else add('privateVc', 'not_checked', input.registrationVc === undefined ? 'not_supplied' : 'trusted_registrar_required');

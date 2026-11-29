@@ -20,7 +20,7 @@ const OAN_CREDENTIAL_TYPES = new Set([
   "OANAuditResultCredential",
   "OANSelfClaimedCapabilityCredential",
 ]);
-const PROOF_FIELDS = new Set(["type", "cryptosuite", "created", "verificationMethod", "proofPurpose", "proofValue"]);
+const PROOF_FIELDS = new Set(["@context", "type", "cryptosuite", "created", "verificationMethod", "proofPurpose", "proofValue"]);
 const OAN_TOP_LEVEL_FIELDS = new Set([
   "@context", "id", "type", "issuer", "validFrom", "validUntil", "credentialSubject",
   "credentialStatus", "credentialSchema", "proof",
@@ -103,6 +103,9 @@ export function validateCurrentCredentialStructure(value: Record<string, unknown
     || "issuanceDate" in value || "expirationDate" in value
     || !isRecord(value.credentialSubject)
     || !isRecord(proof) || proof.type !== "DataIntegrityProof"
+    || !Array.isArray(proof["@context"])
+    || proof["@context"].length !== contexts.length
+    || proof["@context"].some((entry, index) => entry !== contexts[index])
     || proof.cryptosuite !== "eddsa-jcs-2022"
     || typeof proof.created !== "string" || !Number.isFinite(Date.parse(proof.created))
     || proof.proofPurpose !== "assertionMethod"

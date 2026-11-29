@@ -13,9 +13,18 @@ import {
   verifyDidDocumentContinuity,
 } from "../packages/sdk-ts/src/index.js";
 
+function withoutMultikey(identity: Awaited<ReturnType<typeof createOanIdentityRecord>>) {
+  const document = structuredClone(identity.didDocument);
+  const methodId = `${identity.did}#key-multikey`;
+  document.verificationMethod = document.verificationMethod?.filter(method => method.id !== methodId);
+  document.authentication = document.authentication?.filter(value => value !== methodId);
+  document.assertionMethod = document.assertionMethod?.filter(value => value !== methodId);
+  return document;
+}
+
 test("DID continuity adds Multikey without replacing historical methods", async () => {
   const identity = await createOanIdentityRecord({ label: "continuity", kind: "agent", resourceType: "skill" });
-  const previous = await signDidDocumentProof(identity.didDocument, identity);
+  const previous = await signDidDocumentProof(withoutMultikey(identity), identity);
   const multibase = ed25519PublicKeyMultibase(identity.publicKeyJwk);
   const unsigned = prepareDidMultikeyContinuityUpdate(previous, { publicKeyMultibase: multibase });
   const current = await signDidDocumentProof(unsigned, identity);
@@ -29,7 +38,7 @@ test("DID continuity adds Multikey without replacing historical methods", async 
 
 test("DID continuity rejects method replacement, relationship removal and invalid Multikey", async () => {
   const identity = await createOanIdentityRecord({ label: "continuity-negative", kind: "agent", resourceType: "skill" });
-  const previous = await signDidDocumentProof(identity.didDocument, identity);
+  const previous = await signDidDocumentProof(withoutMultikey(identity), identity);
   assert.throws(() => prepareDidMultikeyContinuityUpdate(previous, { publicKeyMultibase: "z111" }), /did_multikey_invalid/);
   assert.throws(() => prepareDidMultikeyContinuityUpdate(previous, {
     methodId: identity.verificationMethodId,

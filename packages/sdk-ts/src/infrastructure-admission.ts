@@ -28,6 +28,7 @@ import type { OanVcIssuerAuthorizationCredential } from "../../protocol-types/sr
 import { canonicalJson } from "./index.js";
 import { cryptosuiteForSigner, signPreparedMultibase, verifyPreparedMultibase } from "./presentation-crypto.js";
 import { parseJsonWithoutDuplicateKeys } from "./strict-json.js";
+import { validateOanCredentialSchemaBindings } from "./credential-representation.js";
 
 export const MAX_INFRASTRUCTURE_ADMISSION_BYTES = 1_048_576;
 export const MAX_ADMISSION_PRESENTATION_BYTES = 16 * 1024 * 1024;
@@ -141,6 +142,11 @@ export function validateVcIssuerAuthorizationCredentialShape(
   credential: OanVcIssuerAuthorizationCredential,
 ): void {
   const value = credential as unknown as Record<string, unknown>;
+  try {
+    validateOanCredentialSchemaBindings(value);
+  } catch {
+    throw new Error("vc_issuer_credential_invalid");
+  }
   const subject = isRecord(value.credentialSubject) ? value.credentialSubject : undefined;
   const schema = isRecord(value.credentialSchema) ? value.credentialSchema : undefined;
   if (!Array.isArray(value.type)

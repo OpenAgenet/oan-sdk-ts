@@ -105,6 +105,7 @@ export interface OanPresentationContext {
 }
 
 export interface OanPresentationProof {
+  "@context": [...typeof OAN_VP_CONTEXTS];
   type: "DataIntegrityProof";
   cryptosuite: typeof EDDSA_JCS_2022 | typeof OAN_SM2_SM3_JCS_2026;
   created: string;

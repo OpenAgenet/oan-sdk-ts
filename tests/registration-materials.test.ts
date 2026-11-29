@@ -24,7 +24,16 @@ for (const type of ["controller", "skill", "agent_service", "mcp_server", "tool_
     const identity = type === "controller"
       ? await createControllerIdentity("Fixture controller", { registrarDid, authorizedDomains: ["legal.contract_law"] })
       : await createAgentIdentity("Fixture resource", type, undefined, { registrarDid, authorizedDomains: ["legal.contract_law"] });
+    const multikey = identity.didDocument.verificationMethod?.find(method => method.type === "Multikey");
+    assert.equal(multikey?.id, `${identity.did}#key-multikey`);
+    assert.equal(multikey?.controller, identity.did);
+    assert.equal(multikey?.publicKeyJwk, undefined);
+    assert(identity.didDocument.assertionMethod?.includes(multikey!.id));
+    const multikeyBytes = decode(multikey!.publicKeyMultibase!.slice(1));
+    assert.deepEqual([...multikeyBytes.slice(0, 2)], [0xed, 0x01]);
+    assert.equal(multikeyBytes.length, 34);
     const input = createRegistrationSubmissionFromIdentity(identity, { endpoint: "https://example.org/resource", packageVersion: "1.2.3" });
+    assert(input.didDocument.verificationMethod?.some(method => method.id === multikey!.id));
     const before = structuredClone(input);
     const prepared = await prepareRegistrationMaterial(input, now);
     assert.deepEqual(input, before, "preparation must not mutate caller data");

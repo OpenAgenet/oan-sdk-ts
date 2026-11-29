@@ -27,11 +27,12 @@ async function fixture(prefixedDidHash=false){
   pkg.rootProof={rootDid:root.did,packageClaims:claims,proof:proof(root,claims)};
   const unsignedVc:any={'@context':['https://www.w3.org/ns/credentials/v2','https://www.openagenet.xyz/ns/credentials'],id:`urn:uuid:${crypto.randomUUID()}`,issuer:registrar.did,type:['VerifiableCredential','OANResourceRegistrationCredential'],validFrom:new Date().toISOString(),
     credentialSubject:{id:resource.did,registrarDid:registrar.did,packageVersion:pkg.packageVersion,didDocumentHash:prefixedDidHash?pkg.didDocumentHash.slice(7):pkg.didDocumentHash,metadataHash:pkg.metadataHash,packageHash:pkg.packageHash}};
-  const registrarSigner=await createJwkOanSigner(registrar.verificationMethodId,registrar.privateKeyJwk);
+  const registrarMethod=`${registrar.did}#key-multikey`;
+  const registrarSigner=await createJwkOanSigner(registrarMethod,registrar.privateKeyJwk);
   const vc:any=await signVerifiableCredential(unsignedVc,registrarSigner);
   return {async resignVc(){const {proof:previous,...unsigned}=vc;vc.proof=(await signVerifiableCredential(unsigned,registrarSigner,previous.created)).proof;},
     input:{expectedDid:resource.did,didDocument:doc,resourcePackage:pkg,registrationVc:vc},policy:{anchor:{rootDid:root.did,verificationMethod:root.verificationMethodId,publicKeyJwk:root.publicKeyJwk},
-    observedAt:new Date().toISOString(),maxAgeMs:60000,requirePrivateVc:true,registrar:{did:registrar.did,verificationMethod:registrar.verificationMethodId,publicKeyJwk:registrar.publicKeyJwk}}};
+    observedAt:new Date().toISOString(),maxAgeMs:60000,requirePrivateVc:true,registrar:{did:registrar.did,verificationMethod:registrarMethod,didDocument:registrar.didDocument}}};
 }
 
 test('optional private VC is not required for public L1; supplied invalid VC still fails',async()=>{

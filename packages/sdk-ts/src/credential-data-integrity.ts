@@ -12,6 +12,7 @@ import { signPreparedMultibase, verifyPreparedMultibase } from './presentation-c
 import { validateCurrentCredentialStructure } from './credential-representation.js';
 
 export interface CredentialDataIntegrityProof {
+  '@context': [string, string];
   type: 'DataIntegrityProof';
   cryptosuite: 'eddsa-jcs-2022';
   created: string;
@@ -46,6 +47,10 @@ export async function signVerifiableCredential(
     || typeof unsecuredCredential.issuer !== 'string'
     || !signer.keyId.startsWith(`${unsecuredCredential.issuer}#`)) throw new Error('vp_credential_invalid');
   const proofConfiguration = {
+    '@context': [
+      'https://www.w3.org/ns/credentials/v2',
+      'https://www.openagenet.xyz/ns/credentials',
+    ] as [string, string],
     type: 'DataIntegrityProof' as const,
     cryptosuite: 'eddsa-jcs-2022' as const,
     created: new Date(Date.parse(created)).toISOString(),

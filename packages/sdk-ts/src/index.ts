@@ -26,6 +26,7 @@ import {
 } from "./did-oan.js";
 
 export * from "./did-continuity.js";
+export * from "./credential-issuance.js";
 
 export type OanVerificationCode =
   | "did_method_mismatch"

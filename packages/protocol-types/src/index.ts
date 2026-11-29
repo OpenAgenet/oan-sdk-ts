@@ -159,6 +159,31 @@ export interface DataIntegrityProof {
   [key: string]: unknown;
 }
 
+export type CredentialIssueOperation = "initial_issue" | "reissue";
+
+export interface CredentialIssueControl {
+  operation: CredentialIssueOperation;
+  currentCredentialId?: string;
+  idempotencyKey: string;
+}
+
+export interface RegistrationCredentialIssueChallenge {
+  resourceDid: string;
+  controllerDid: string;
+  verificationMethod: string;
+  purpose: "registration-credential-issue";
+  audience: string;
+  control: CredentialIssueControl;
+  nonce: string;
+  created: string;
+}
+
+export interface RegistrationCredentialIssueRequest {
+  challenge: RegistrationCredentialIssueChallenge;
+  controllerDidDocument: DidDocument;
+  proof: DataIntegrityProof;
+}
+
 export interface DidOanJwk {
   kty: "OKP";
   crv: "Ed25519";

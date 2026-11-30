@@ -35,6 +35,8 @@ npm install @openagenet/oan-sdk-ts
   presentation helpers.
 - `packages/governance-ts`: governance-facing SDK helpers built around current
   trust-indexer read APIs and future chain-governance integration.
+- `packages/vc-vp-visualizer`: stateless browser-oriented VC/VP view-model,
+  HTML, SVG, and PNG helpers with English and Simplified Chinese labels.
 
 Discovery returns verified resource metadata and artifact references. It is not
 treated as a download proxy for external Skill files or other artifacts.
@@ -147,6 +149,7 @@ The package exposes these stable entry points:
 - `@openagenet/oan-sdk-ts/governance` — governance and trust-indexer helpers
 - `@openagenet/oan-sdk-ts/protocol-types` — shared protocol types
 - `@openagenet/oan-sdk-ts/identity-store-node` — Node.js identity-store persistence helpers
+- `@openagenet/oan-sdk-ts/vc-vp-visualizer` — stateless VC/VP visualization helpers
 
 The VP helpers expose typed Presentation Request creation, complete-credential
 VP construction, signer-driven Ed25519 holder proofs, deterministic binding
@@ -174,6 +177,38 @@ For an existing controller, use its stored identity record to create the
 controller authorization proof rather than rewriting its registered DID
 Document. A resource still owns its own signing key even when an external
 controller is declared.
+
+## VC/VP visualization
+
+The visualizer accepts one VC or VP as a JSON object or JSON text. It formats
+the supplied data without fetching, storing, signing, or verifying it. OAN
+credentials and presentations use profile-aware layouts; other recognizable
+VC/VP 2.0 objects fall back to the generic layout.
+
+```ts
+import {
+  createVcVpViewModel,
+  renderVcVpHtml,
+  renderVcVpSvg,
+  svgToPng,
+} from "@openagenet/oan-sdk-ts/vc-vp-visualizer";
+
+const result = createVcVpViewModel(rawCredential, {
+  locale: "zh-CN",
+  showRawJson: true,
+});
+
+if (result.ok) {
+  const html = renderVcVpHtml(result.value);
+  const svg = renderVcVpSvg(result.value);
+  const png = await svgToPng(svg);
+  console.log(html, png.size);
+}
+```
+
+The renderer translates built-in labels only. Original JSON property names,
+DIDs, contexts, types, schema identifiers, cryptosuites, digests, and proof
+values remain unchanged.
 
 ## License
 

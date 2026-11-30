@@ -46,25 +46,25 @@ export const VISUALIZER_HARD_LIMITS = {
   maxStringBytes: 8_192,
 } as const;
 
-const VC_OVERVIEW = ["@context", "id", "type", "issuer", "validFrom", "validUntil"] as const;
-const VP_OVERVIEW = ["@context", "id", "type", "holder"] as const;
+const VC_OVERVIEW = ["id", "type", "issuer", "validFrom", "validUntil"] as const;
+const VP_OVERVIEW = ["id", "type", "holder"] as const;
 const PRESENTATION_CONTEXT_FIELDS = [
   "profile", "requestId", "verifier", "purpose", "sessionId", "protocol", "protocolVersion",
   "operation", "requestBindingDigest", "createdAt", "expiresAt",
 ] as const;
 const VC_PROOF_FIELDS = [
-  "@context", "type", "cryptosuite", "created", "verificationMethod", "proofPurpose", "proofValue",
+  "type", "cryptosuite", "created", "verificationMethod", "proofPurpose", "proofValue",
 ] as const;
 const VP_PROOF_FIELDS = [
-  "@context", "type", "cryptosuite", "created", "verificationMethod", "proofPurpose", "challenge", "domain", "proofValue",
+  "type", "cryptosuite", "created", "verificationMethod", "proofPurpose", "challenge", "domain", "proofValue",
 ] as const;
 const VC_TOP_LEVEL = new Set([
   "@context", "id", "type", "issuer", "validFrom", "validUntil", "credentialSubject",
   "credentialStatus", "credentialSchema", "proof",
 ]);
 const VP_TOP_LEVEL = new Set(["@context", "id", "type", "holder", "verifiableCredential", "presentationContext", "proof"]);
-const VC_PROOF_KEYS = new Set<string>(VC_PROOF_FIELDS);
-const VP_PROOF_KEYS = new Set<string>(VP_PROOF_FIELDS);
+const VC_PROOF_KEYS = new Set<string>(["@context", ...VC_PROOF_FIELDS]);
+const VP_PROOF_KEYS = new Set<string>(["@context", ...VP_PROOF_FIELDS]);
 const PRESENTATION_CONTEXT_KEYS = new Set<string>(PRESENTATION_CONTEXT_FIELDS);
 const STATUS_KEYS = new Set(["id", "type", "credentialId", "subjectDid", "issuerDid"]);
 const DANGEROUS_KEYS = new Set(["__proto__", "prototype", "constructor"]);
@@ -272,7 +272,9 @@ function buildCredentialModel(
   const credentialType = oanCredentialType(typeNames);
   const profile = credentialType ? "oan" : "generic";
   const profileCompatible = credentialType ? compatibleOanCredential(original, credentialType) : true;
-  const warnings = profileCompatible ? [] : [warning(context.locale, "oan_profile_mismatch")];
+  const warnings = credentialType
+    ? profileCompatible ? [] : [warning(context.locale, "oan_profile_mismatch")]
+    : [warning(context.locale, "generic_template")];
   const sections: ViewSection[] = [];
   sections.push(sectionFromKeys("overview", text(context.locale, "ui.overview"), display, VC_OVERVIEW, context.locale, "", profile === "oan"));
   const subject = display.credentialSubject;
@@ -282,10 +284,9 @@ function buildCredentialModel(
   } else {
     sections.push(sectionFromKeys("subject", text(context.locale, "ui.subject"), display, ["credentialSubject"], context.locale, "", true));
   }
-  const statusKeys = credentialType && builtinCredentialPolicy(credentialType)?.requireStatus
-    ? ["credentialStatus", "credentialSchema"]
-    : ["credentialSchema", ...(display.credentialStatus === undefined ? [] : ["credentialStatus"])];
-  sections.push(sectionFromKeys("status", text(context.locale, "ui.status"), display, statusKeys, context.locale, "", profile === "oan"));
+  sections.push(sectionFromKeys(
+    "status", text(context.locale, "ui.status"), display, ["credentialStatus"], context.locale, "", false,
+  ));
   const proof = display.proof;
   if (isRecord(proof)) {
     sections.push(sectionFromKeys("proof", text(context.locale, "ui.proof"), proof, VC_PROOF_FIELDS, context.locale, "/proof", profile === "oan", true));
@@ -299,11 +300,12 @@ function buildCredentialModel(
     kind: "vc",
     profile,
     profileCompatible,
+    selfAsserted: credentialType === "OANSelfClaimedCapabilityCredential" || undefined,
     locale: context.locale,
     theme: context.theme,
     title: typeLabel(context.locale, typeNames, "vc"),
     typeNames,
-    sections,
+    sections: sections.filter((section) => section.fields.length > 0),
     warnings,
     hiddenPaths: [...context.hiddenPaths],
     rawJson: includeRaw && context.showRawJson ? JSON.stringify(display, null, 2) : undefined,
@@ -326,7 +328,6 @@ function buildPresentationModel(
   const profileCompatible = oanIntended ? compatibleOanPresentation(original) : true;
   const warnings: VisualizerWarning[] = [];
   if (oanIntended && !profileCompatible) warnings.push(warning(context.locale, "oan_profile_mismatch"));
-  if (original.proof === undefined) warnings.push(warning(context.locale, "proof_not_provided", "/proof"));
   const sections: ViewSection[] = [
     sectionFromKeys("overview", text(context.locale, "ui.overview"), display, VP_OVERVIEW, context.locale, "", oanIntended),
   ];
@@ -351,6 +352,7 @@ function buildPresentationModel(
   const other = sectionOther(display, VP_TOP_LEVEL, context.locale);
   if (other) sections.push(other);
   const credentials = embeddedCredentials(original.verifiableCredential, display.verifiableCredential, context);
+  sections.push(credentialSummarySection(original.verifiableCredential, display.verifiableCredential, credentials, context.locale));
   return {
     schemaVersion: "1",
     kind: "vp",
@@ -360,11 +362,46 @@ function buildPresentationModel(
     theme: context.theme,
     title: typeLabel(context.locale, typeNames, "vp"),
     typeNames,
-    sections,
+    sections: sections.filter((section) => section.fields.length > 0),
     warnings,
     hiddenPaths: [...context.hiddenPaths],
     credentials,
     rawJson: includeRaw && context.showRawJson ? JSON.stringify(display, null, 2) : undefined,
+  };
+}
+
+function credentialSummarySection(
+  original: JsonValue | undefined,
+  display: JsonValue | undefined,
+  credentials: EmbeddedCredentialView[],
+  locale: VisualizerLocale,
+): ViewSection {
+  const hidden = display === text(locale, "ui.hidden");
+  const groups = Object.create(null) as JsonObject;
+  for (const item of credentials) {
+    if (item.hidden) continue;
+    const typeName = item.model?.typeNames.find((value) => value !== "VerifiableCredential")
+      ?? item.representation
+      ?? "VerifiableCredential";
+    const count = groups[typeName];
+    groups[typeName] = typeof count === "number" ? count + 1 : 1;
+  }
+  const count = original === undefined
+    ? 0
+    : hidden ? text(locale, "ui.hidden")
+      : Array.isArray(original) ? original.length : 1;
+  return {
+    id: "credentialSummary",
+    title: text(locale, "ui.credentialSummary"),
+    fields: [
+      { key: "credentialCount", label: fieldLabel(locale, "credentialCount"), path: "/verifiableCredential", value: count },
+      {
+        key: "credentialTypes",
+        label: fieldLabel(locale, "credentialTypes"),
+        path: "/verifiableCredential",
+        value: hidden ? text(locale, "ui.hidden") : groups,
+      },
+    ],
   };
 }
 
@@ -489,15 +526,15 @@ function sectionFromKeys(
   preferredKeys: readonly string[],
   locale: VisualizerLocale,
   basePath: string,
-  includeMissing: boolean,
+  _includeMissing: boolean,
   includeExtras = false,
 ): ViewSection {
   const preferred = new Set(preferredKeys);
   const keys = includeExtras
-    ? [...preferredKeys, ...Object.keys(value).filter((key) => !preferred.has(key))]
+    ? [...preferredKeys, ...Object.keys(value).filter((key) => !preferred.has(key) && key !== "@context")]
     : [...preferredKeys];
   const fields = keys
-    .filter((key) => includeMissing || key in value)
+    .filter((key) => key !== "@context" && key in value)
     .map((key) => viewField(value, key, locale, basePath));
   return { id, title, fields };
 }
@@ -509,13 +546,15 @@ function sectionOther(value: JsonObject, known: Set<string>, locale: VisualizerL
 }
 
 function viewField(value: JsonObject, key: string, locale: VisualizerLocale, basePath: string): ViewField {
-  const missing = !(key in value);
+  const rawValue = value[key]!;
+  const displayValue = key === "type" && Array.isArray(rawValue) && rawValue.every((item) => typeof item === "string")
+    ? rawValue.join("/")
+    : rawValue;
   return {
     key,
     label: fieldLabel(locale, key),
     path: `${basePath}/${escapePointer(key)}`,
-    value: missing ? text(locale, "ui.notProvided") : value[key]!,
-    missing: missing || undefined,
+    value: displayValue,
   };
 }
 

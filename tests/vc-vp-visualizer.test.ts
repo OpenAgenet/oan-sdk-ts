@@ -125,8 +125,11 @@ test("all built-in OAN credential types produce compatible bilingual models", ()
 test("self-claimed capability credential does not invent a missing status", () => {
   const value = model(createVcVpViewModel(credential("OANSelfClaimedCapabilityCredential"), { locale: "zh-CN" }));
   const status = value.sections.find((section) => section.id === "status");
-  assert.ok(status);
-  assert.equal(status.fields.some((field) => field.key === "credentialStatus" && field.missing), false);
+  assert.equal(status, undefined);
+  assert.equal(value.selfAsserted, true);
+  assert.match(renderVcVpHtml(value), /data-self-asserted="true"/u);
+  assert.match(renderVcVpHtml(value), /主体自声明/u);
+  assert.match(renderVcVpSvg(value), /主体自声明/u);
 });
 
 test("OAN VP maps presentation context, proof, and multiple credentials at their real paths", () => {
@@ -137,6 +140,12 @@ test("OAN VP maps presentation context, proof, and multiple credentials at their
   assert.equal(value.kind, "vp");
   assert.equal(value.profileCompatible, true);
   assert.equal(value.credentials?.length, 2);
+  const summary = value.sections.find((section) => section.id === "credentialSummary");
+  assert.equal(summary?.fields.find((field) => field.key === "credentialCount")?.value, 2);
+  assert.deepEqual({ ...(summary?.fields.find((field) => field.key === "credentialTypes")?.value as JsonObject) }, {
+    OANResourceRegistrationCredential: 1,
+    OANQualificationCredential: 1,
+  });
   const context = value.sections.find((section) => section.id === "presentationContext");
   const proof = value.sections.find((section) => section.id === "proof");
   assert.ok(context?.fields.some((field) => field.key === "purpose" && field.path === "/presentationContext/purpose"));
@@ -147,7 +156,8 @@ test("OAN VP maps presentation context, proof, and multiple credentials at their
 test("unsigned and SM2 presentations remain displayable", () => {
   const unsigned = model(createVcVpViewModel(presentation([], false), { locale: "en" }));
   assert.equal(unsigned.profileCompatible, true);
-  assert.ok(unsigned.warnings.some((warning) => warning.code === "proof_not_provided"));
+  assert.equal(unsigned.warnings.some((warning) => warning.code === "proof_not_provided"), false);
+  assert.equal(unsigned.sections.some((section) => section.id === "proof"), false);
   const sm2 = model(createVcVpViewModel(presentation([], true, "oan-sm2-sm3-jcs-2026")));
   assert.equal(sm2.profileCompatible, true);
 });
@@ -220,7 +230,9 @@ test("generic VC 2.0 uses fallback display without claiming OAN compatibility", 
   }));
   assert.equal(value.profile, "generic");
   assert.equal(value.profileCompatible, true);
+  assert.ok(value.warnings.some((warning) => warning.code === "generic_template"));
   assert.ok(value.sections.some((section) => section.fields.some((field) => field.key === "extension")));
+  assert.match(renderVcVpHtml(value), /No dedicated template is installed/u);
 });
 
 test("JSON text input is deterministic and locale changes only built-in display text", () => {
@@ -244,6 +256,24 @@ test("JSON text input is deterministic and locale changes only built-in display 
   if (first.ok && second.ok) {
     assert.equal(renderVcVpHtml(first.value), renderVcVpHtml(second.value));
     assert.equal(renderVcVpSvg(first.value), renderVcVpSvg(second.value));
+  }
+});
+
+test("context remains available for recognition and raw JSON but is omitted from every visual view", () => {
+  const input = presentation([
+    credential("OANResourceRegistrationCredential"),
+  ]);
+  const rawValue = model(createVcVpViewModel(input, { locale: "zh-CN", showRawJson: true }));
+  const value = model(createVcVpViewModel(input, { locale: "zh-CN" }));
+  assert.match(rawValue.rawJson ?? "", /https:\/\/www\.w3\.org\/ns\/credentials\/v2/u);
+  const everyModel = [value, ...(value.credentials ?? []).flatMap((item) => item.model ? [item.model] : [])];
+  for (const item of everyModel) {
+    assert.equal(item.sections.some((section) => section.fields.some((field) => field.key === "@context")), false);
+  }
+  for (const output of [renderVcVpHtml(value), renderVcVpSvg(value)]) {
+    assert.equal(output.includes("https://www.w3.org/ns/credentials/v2"), false);
+    assert.equal(output.includes("https://www.openagenet.xyz/ns/credentials"), false);
+    assert.doesNotMatch(output, />上下文:?<\//u);
   }
 });
 
@@ -275,7 +305,7 @@ test("OAN profile drift remains displayable but is never marked compatible", () 
   }
 });
 
-test("incomplete OAN credentials show missing fields instead of reporting verification", () => {
+test("incomplete OAN credentials omit absent fields instead of inventing display values", () => {
   const input = credential("OANInfrastructureAuthorizationCredential");
   delete input.issuer;
   delete input.proof;
@@ -283,12 +313,21 @@ test("incomplete OAN credentials show missing fields instead of reporting verifi
   assert.equal(value.profileCompatible, false);
   const issuerField = value.sections.find((section) => section.id === "overview")?.fields.find((field) => field.key === "issuer");
   const proofField = value.sections.find((section) => section.id === "proof")?.fields.find((field) => field.key === "proof");
-  assert.equal(issuerField?.missing, true);
-  assert.equal(issuerField?.value, "未提供");
-  assert.equal(proofField?.missing, true);
-  assert.equal(proofField?.value, "未提供");
-  assert.match(renderVcVpHtml(value), /未提供/u);
+  assert.equal(issuerField, undefined);
+  assert.equal(proofField, undefined);
+  assert.doesNotMatch(renderVcVpHtml(value), /未提供/u);
   assert.doesNotMatch(renderVcVpHtml(value), /验证通过|可信|允许调用/u);
+});
+
+test("compact display joins types and omits schema and verification disclaimer", () => {
+  const value = model(createVcVpViewModel(credential("OANInfrastructureAuthorizationCredential"), { locale: "zh-CN" }));
+  const type = value.sections.find((section) => section.id === "overview")
+    ?.fields.find((field) => field.key === "type");
+  assert.equal(type?.value, "VerifiableCredential/OANInfrastructureAuthorizationCredential");
+  assert.equal(value.sections.some((section) => section.fields.some((field) => field.key === "credentialSchema")), false);
+  for (const output of [renderVcVpHtml(value), renderVcVpSvg(value)]) {
+    assert.doesNotMatch(output, /凭证模式|VC\/VP展示副本|未执行密码学验证/u);
+  }
 });
 
 test("generic object and array field forms render recursively", () => {
@@ -366,6 +405,27 @@ test("hiding one embedded credential does not leak its representation or fields"
   }
   assert.match(html, /Hidden/u);
   assert.ok(value.credentials?.[1]?.model);
+  const groups = value.sections.find((section) => section.id === "credentialSummary")
+    ?.fields.find((field) => field.key === "credentialTypes")?.value;
+  assert.deepEqual({ ...(groups as JsonObject) }, { OANQualificationCredential: 1 });
+});
+
+test("hiding the complete credential collection hides summary values", () => {
+  const value = model(createVcVpViewModel(presentation([
+    credential("OANBusinessFactCredential"),
+    credential("OANQualificationCredential"),
+  ]), {
+    locale: "en",
+    showRawJson: true,
+    hiddenPaths: ["/verifiableCredential"],
+  }));
+  const summary = value.sections.find((section) => section.id === "credentialSummary");
+  assert.equal(summary?.fields.find((field) => field.key === "credentialCount")?.value, "Hidden");
+  assert.equal(summary?.fields.find((field) => field.key === "credentialTypes")?.value, "Hidden");
+  for (const output of [value.rawJson ?? "", renderVcVpHtml(value), renderVcVpSvg(value)]) {
+    assert.equal(output.includes("OANBusinessFactCredential"), false);
+    assert.equal(output.includes("OANQualificationCredential"), false);
+  }
 });
 
 test("renderers escape untrusted content and preserve localized labels", () => {
@@ -390,7 +450,7 @@ test("all built-in templates render nested data without lossy string coercion", 
     const value = model(createVcVpViewModel(credential(type), { locale: "zh-CN" }));
     for (const output of [renderVcVpHtml(value), renderVcVpSvg(value)]) {
       assert.doesNotMatch(output, /\[object Object\]|undefined/u);
-      assert.match(output, /VC\/VP展示副本/u);
+      assert.doesNotMatch(output, /VC\/VP展示副本|未执行密码学验证/u);
     }
   }
   assert.match(VC_VP_VISUALIZER_CSS, /\.oan-viz__credential/u);
@@ -542,5 +602,31 @@ test("shared Rust and TypeScript fixtures remain visualizable without reshaping"
   assert.equal(signed.kind, "vp");
   assert.equal(signed.profileCompatible, true);
   assert.equal(unsigned.profileCompatible, true);
-  assert.ok(unsigned.warnings.some((warning) => warning.code === "proof_not_provided"));
+  assert.equal(unsigned.warnings.some((warning) => warning.code === "proof_not_provided"), false);
+  assert.equal(unsigned.sections.some((section) => section.id === "proof"), false);
+});
+
+test("third-party admission kit credentials exercise strict and drifted OAN templates", async () => {
+  const issuerFixture = JSON.parse(await readFile(new URL(
+    "../../oan-third-party-node-admission-test-kit/fixtures/v1-alpha/vc-issuer/valid-governance-bound.json",
+    import.meta.url,
+  ), "utf8")) as { authorizationCredential: JsonObject };
+  const resourceFixture = JSON.parse(await readFile(new URL(
+    "../../oan-third-party-node-admission-test-kit/fixtures/v1-alpha/resources/registrar-resource.valid.json",
+    import.meta.url,
+  ), "utf8")) as { credential: JsonObject };
+
+  const authorization = model(createVcVpViewModel(issuerFixture.authorizationCredential, { locale: "zh-CN" }));
+  assert.equal(authorization.profile, "oan");
+  assert.equal(authorization.profileCompatible, true);
+  assert.match(renderVcVpHtml(authorization), /VC颁发者授权凭证/u);
+  assert.match(renderVcVpSvg(authorization), /治理策略摘要/u);
+
+  const registration = model(createVcVpViewModel(resourceFixture.credential, { locale: "zh-CN" }));
+  assert.equal(registration.profile, "oan");
+  assert.equal(registration.profileCompatible, false);
+  assert.ok(registration.warnings.some((warning) => warning.code === "oan_profile_mismatch"));
+  assert.ok(registration.sections.find((section) => section.id === "subject")
+    ?.fields.some((field) => field.key === "resourceDid"));
+  assert.match(renderVcVpHtml(registration), /resourceDid/u);
 });

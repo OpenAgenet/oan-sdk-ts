@@ -54,7 +54,7 @@ export type VisualizationResult<T> =
   | { ok: false; error: VisualizerError };
 
 export interface VisualizerWarning {
-  code: "oan_profile_mismatch" | "proof_not_provided" | "content_not_expanded";
+  code: "oan_profile_mismatch" | "proof_not_provided" | "content_not_expanded" | "generic_template";
   message: string;
   path?: string;
 }
@@ -87,6 +87,7 @@ export interface VcVpViewModel {
   kind: "vc" | "vp";
   profile: "oan" | "generic";
   profileCompatible: boolean;
+  selfAsserted?: boolean;
   locale: VisualizerLocale;
   theme: VisualizerTheme;
   title: string;

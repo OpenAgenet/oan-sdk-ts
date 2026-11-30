@@ -34,11 +34,12 @@ export function renderVcVpSvg(model: VcVpViewModel): string {
     y += title ? 30 : rowHeight;
     return `<text x="${padding + line.level * 24}" y="${y}" fill="${color}" font-size="${size}" font-weight="${weight}">${escapeXml(line.text)}</text>`;
   }).join("");
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-labelledby="oan-viz-title oan-viz-desc"><title id="oan-viz-title">${escapeXml(model.title)}</title><desc id="oan-viz-desc">${escapeXml(text(model.locale, "ui.displayCopy"))}</desc><rect width="${width}" height="${height}" rx="18" fill="${background}" stroke="${dark ? "#374151" : "#d6dbe5"}"/><g font-family="system-ui,-apple-system,Segoe UI,Noto Sans SC,Microsoft YaHei,sans-serif">${content}</g></svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-labelledby="oan-viz-title"><title id="oan-viz-title">${escapeXml(model.title)}</title><rect width="${width}" height="${height}" rx="18" fill="${background}" stroke="${dark ? "#374151" : "#d6dbe5"}"/><g font-family="system-ui,-apple-system,Segoe UI,Noto Sans SC,Microsoft YaHei,sans-serif">${content}</g></svg>`;
 }
 
 function modelLines(model: VcVpViewModel): SvgLine[] {
   const lines: SvgLine[] = [{ text: model.title, level: 0, kind: "title" }];
+  if (model.selfAsserted) lines.push({ text: text(model.locale, "ui.selfAsserted"), level: 0, kind: "section" });
   for (const item of model.warnings) lines.push(...wrapped(item.message, 0, "warning"));
   for (const section of model.sections) {
     lines.push({ text: section.title, level: 0, kind: "section" });
@@ -61,7 +62,6 @@ function modelLines(model: VcVpViewModel): SvgLine[] {
       }
     }
   }
-  lines.push(...wrapped(text(model.locale, "ui.displayCopy"), 0, "footer"));
   return lines;
 }
 
@@ -73,7 +73,8 @@ function valueLines(model: VcVpViewModel, label: string, value: JsonValue, level
   }
   if (value !== null && typeof value === "object") {
     const lines: SvgLine[] = [{ text: `${label}:`, level, kind: "field" }];
-    Object.entries(value).forEach(([key, item]) => lines.push(...valueLines(model, fieldLabel(model.locale, key), item, level + 1)));
+    Object.entries(value).filter(([key]) => key !== "@context")
+      .forEach(([key, item]) => lines.push(...valueLines(model, fieldLabel(model.locale, key), item, level + 1)));
     return lines;
   }
   return wrapped(`${label}: ${value === null ? "null" : String(value)}`, level, "field");

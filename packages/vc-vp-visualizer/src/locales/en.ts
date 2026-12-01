@@ -74,6 +74,7 @@ export const en = {
   "field.role": "Role",
   "field.subjectType": "Subject type",
   "field.resourceType": "Resource type",
+  "field.resourceSubjectType": "Resource/subject type",
   "field.endpoint": "Service endpoint",
   "field.authorizedDomains": "Authorized domains",
   "field.authorizedCredentialTypes": "Authorized credential types",

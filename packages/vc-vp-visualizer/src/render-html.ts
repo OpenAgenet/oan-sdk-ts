@@ -38,6 +38,9 @@ function renderField(model: VcVpViewModel, field: ViewField): string {
 
 function renderValue(model: VcVpViewModel, value: JsonValue, path: string): string {
   if (Array.isArray(value)) {
+    if (value.every((item) => item === null || typeof item !== "object")) {
+      return `<span>${escapeHtml(value.map((item) => item === null ? "null" : String(item)).join(", "))}</span>`;
+    }
     return `<ol class="oan-viz__nested">${value.map((item, index) => `<li>${renderValue(model, item, `${path}/${index}`)}</li>`).join("")}</ol>`;
   }
   if (value !== null && typeof value === "object") {

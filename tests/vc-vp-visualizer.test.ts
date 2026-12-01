@@ -330,6 +330,44 @@ test("compact display joins types and omits schema and verification disclaimer",
   }
 });
 
+test("empty values are omitted recursively and scalar arrays use comma-separated text", () => {
+  const input = credential("OANResourceRegistrationCredential");
+  const subject = input.credentialSubject as JsonObject;
+  subject.externalIdentifiers = [];
+  subject.authorizedDomains = ["example.com", "api.example.com"];
+  subject.emptyExtension = { child: [], nested: { value: "" } };
+  subject.validExtension = { empty: [], child: "visible" };
+  const value = model(createVcVpViewModel(input, { locale: "zh-CN" }));
+  const subjectSection = value.sections.find((section) => section.id === "subject");
+  assert.equal(subjectSection?.fields.some((field) => field.key === "externalIdentifiers"), false);
+  assert.equal(subjectSection?.fields.some((field) => field.key === "emptyExtension"), false);
+  const valid = subjectSection?.fields.find((field) => field.key === "validExtension")?.value as JsonObject;
+  assert.deepEqual({ ...valid }, { child: "visible" });
+  for (const output of [renderVcVpHtml(value), renderVcVpSvg(value)]) {
+    assert.match(output, /example\.com, api\.example\.com/u);
+    assert.doesNotMatch(output, /外部标识|emptyExtension|empty:/u);
+  }
+  assert.doesNotMatch(renderVcVpHtml(value), /<ol[^>]*>\s*<li><span>example\.com/u);
+});
+
+test("resource and subject types merge into one display field when both are present", () => {
+  const input = credential("OANResourceRegistrationCredential");
+  const subject = input.credentialSubject as JsonObject;
+  subject.resourceType = "controller";
+  subject.subjectType = "controller";
+  const value = model(createVcVpViewModel(input, { locale: "zh-CN" }));
+  const fields = value.sections.find((section) => section.id === "subject")?.fields ?? [];
+  const merged = fields.find((field) => field.key === "resourceSubjectType");
+  assert.equal(merged?.label, "资源/主体类型");
+  assert.equal(merged?.value, "controller/controller");
+  assert.equal(fields.some((field) => field.key === "resourceType" || field.key === "subjectType"), false);
+  for (const output of [renderVcVpHtml(value), renderVcVpSvg(value)]) {
+    assert.match(output, /资源\/主体类型/u);
+    assert.match(output, /controller\/controller/u);
+    assert.doesNotMatch(output, />资源类型<|>主体类型</u);
+  }
+});
+
 test("generic object and array field forms render recursively", () => {
   const value = model(createVcVpViewModel({
     "@context": "https://www.w3.org/ns/credentials/v2",

@@ -74,6 +74,7 @@ export const zhCN = {
   "field.role": "角色",
   "field.subjectType": "主体类型",
   "field.resourceType": "资源类型",
+  "field.resourceSubjectType": "资源/主体类型",
   "field.endpoint": "服务端点",
   "field.authorizedDomains": "授权域",
   "field.authorizedCredentialTypes": "授权凭证类型",

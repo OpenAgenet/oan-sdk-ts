@@ -20,6 +20,7 @@ import { fieldLabel, resolveLocale, text, typeLabel } from "./locales/index.js";
 import type {
   EmbeddedCredentialView,
   JsonObject,
+  JsonPrimitive,
   JsonValue,
   VcVpViewModel,
   ViewField,
@@ -390,18 +391,21 @@ function credentialSummarySection(
     ? 0
     : hidden ? text(locale, "ui.hidden")
       : Array.isArray(original) ? original.length : 1;
+  const fields: ViewField[] = [
+    { key: "credentialCount", label: fieldLabel(locale, "credentialCount"), path: "/verifiableCredential", value: count },
+  ];
+  if (hidden || Object.keys(groups).length > 0) {
+    fields.push({
+      key: "credentialTypes",
+      label: fieldLabel(locale, "credentialTypes"),
+      path: "/verifiableCredential",
+      value: hidden ? text(locale, "ui.hidden") : groups,
+    });
+  }
   return {
     id: "credentialSummary",
     title: text(locale, "ui.credentialSummary"),
-    fields: [
-      { key: "credentialCount", label: fieldLabel(locale, "credentialCount"), path: "/verifiableCredential", value: count },
-      {
-        key: "credentialTypes",
-        label: fieldLabel(locale, "credentialTypes"),
-        path: "/verifiableCredential",
-        value: hidden ? text(locale, "ui.hidden") : groups,
-      },
-    ],
+    fields,
   };
 }
 
@@ -534,9 +538,32 @@ function sectionFromKeys(
     ? [...preferredKeys, ...Object.keys(value).filter((key) => !preferred.has(key) && key !== "@context")]
     : [...preferredKeys];
   const fields = keys
-    .filter((key) => key !== "@context" && key in value)
+    .filter((key) => key !== "@context" && key in value && hasDisplayContent(value[key]))
     .map((key) => viewField(value, key, locale, basePath));
-  return { id, title, fields };
+  return { id, title, fields: mergeResourceAndSubjectType(fields, locale) };
+}
+
+function mergeResourceAndSubjectType(fields: ViewField[], locale: VisualizerLocale): ViewField[] {
+  const resourceIndex = fields.findIndex((field) => field.key === "resourceType");
+  const subjectIndex = fields.findIndex((field) => field.key === "subjectType");
+  if (resourceIndex < 0 || subjectIndex < 0) return fields;
+  const resource = fields[resourceIndex]!;
+  const subject = fields[subjectIndex]!;
+  if (!isScalarDisplayValue(resource.value) || !isScalarDisplayValue(subject.value)) return fields;
+  const first = Math.min(resourceIndex, subjectIndex);
+  const merged: ViewField = {
+    key: "resourceSubjectType",
+    label: fieldLabel(locale, "resourceSubjectType"),
+    path: resource.path,
+    value: `${String(resource.value)}/${String(subject.value)}`,
+  };
+  const output = fields.filter((_, index) => index !== resourceIndex && index !== subjectIndex);
+  output.splice(first, 0, merged);
+  return output;
+}
+
+function isScalarDisplayValue(value: JsonValue): value is JsonPrimitive {
+  return value !== null && typeof value !== "object";
 }
 
 function sectionOther(value: JsonObject, known: Set<string>, locale: VisualizerLocale): ViewSection | undefined {
@@ -546,7 +573,7 @@ function sectionOther(value: JsonObject, known: Set<string>, locale: VisualizerL
 }
 
 function viewField(value: JsonObject, key: string, locale: VisualizerLocale, basePath: string): ViewField {
-  const rawValue = value[key]!;
+  const rawValue = compactDisplayValue(value[key]!);
   const displayValue = key === "type" && Array.isArray(rawValue) && rawValue.every((item) => typeof item === "string")
     ? rawValue.join("/")
     : rawValue;
@@ -556,6 +583,28 @@ function viewField(value: JsonObject, key: string, locale: VisualizerLocale, bas
     path: `${basePath}/${escapePointer(key)}`,
     value: displayValue,
   };
+}
+
+function hasDisplayContent(value: JsonValue | undefined): boolean {
+  if (value === undefined || value === null) return false;
+  if (typeof value === "string") return value.trim().length > 0;
+  if (typeof value === "number" || typeof value === "boolean") return true;
+  if (Array.isArray(value)) return value.some((item) => hasDisplayContent(item));
+  return Object.entries(value).some(([key, item]) => key !== "@context" && hasDisplayContent(item));
+}
+
+function compactDisplayValue(value: JsonValue): JsonValue {
+  if (Array.isArray(value)) {
+    return value.filter((item) => hasDisplayContent(item)).map((item) => compactDisplayValue(item));
+  }
+  if (value !== null && typeof value === "object") {
+    const compacted = Object.create(null) as JsonObject;
+    for (const [key, item] of Object.entries(value)) {
+      if (key !== "@context" && hasDisplayContent(item)) compacted[key] = compactDisplayValue(item);
+    }
+    return compacted;
+  }
+  return value;
 }
 
 function warning(

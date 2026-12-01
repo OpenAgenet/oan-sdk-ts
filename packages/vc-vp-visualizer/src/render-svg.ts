@@ -67,6 +67,9 @@ function modelLines(model: VcVpViewModel): SvgLine[] {
 
 function valueLines(model: VcVpViewModel, label: string, value: JsonValue, level: number): SvgLine[] {
   if (Array.isArray(value)) {
+    if (value.every((item) => item === null || typeof item !== "object")) {
+      return wrapped(`${label}: ${value.map((item) => item === null ? "null" : String(item)).join(", ")}`, level, "field");
+    }
     const lines: SvgLine[] = [{ text: `${label}:`, level, kind: "field" }];
     value.forEach((item, index) => lines.push(...valueLines(model, String(index + 1), item, level + 1)));
     return lines;

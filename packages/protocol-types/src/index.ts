@@ -184,6 +184,52 @@ export interface RegistrationCredentialIssueRequest {
   proof: DataIntegrityProof;
 }
 
+export type RegistrationCredentialRevocationReason =
+  | "controller_request"
+  | "key_compromise"
+  | "policy_violation"
+  | "operator_action"
+  | "subject_decommissioned"
+  | "issuance_error";
+
+export interface RegistrationCredentialRevokeChallenge {
+  credentialId: string;
+  controllerDid: string;
+  verificationMethod: string;
+  purpose: "credential-revocation";
+  audience: string;
+  reasonCode: RegistrationCredentialRevocationReason;
+  idempotencyKey: string;
+  nonce: string;
+  created: string;
+}
+
+export interface RegistrationCredentialRevokeRequest {
+  challenge: RegistrationCredentialRevokeChallenge;
+  controllerDidDocument: DidDocument;
+  proof: DataIntegrityProof;
+}
+
+export interface RegistrationCredentialRevokeResponse {
+  status: "revoked";
+  credentialId: string;
+  requestId: string;
+  deliveryStatus: "ready" | "leased" | "confirmed" | "retry" | "dead_letter";
+}
+
+export interface RegistrationCredentialStatusResponse {
+  issuerDid: string;
+  credentialId: string;
+  subjectDid: string;
+  state: "active" | "revoked";
+  reasonCode?: string | null;
+  replacementCredentialId?: string | null;
+  requestId?: string | null;
+  deliveryStatus?: "ready" | "leased" | "confirmed" | "retry" | "dead_letter" | null;
+  updatedAt: string;
+  nextUpdate: string;
+}
+
 export interface DidOanJwk {
   kty: "OKP";
   crv: "Ed25519";

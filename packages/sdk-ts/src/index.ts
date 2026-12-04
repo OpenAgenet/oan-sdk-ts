@@ -28,6 +28,7 @@ import {
 export * from "./did-continuity.js";
 export * from "./credential-issuance.js";
 export * from "./credential-revocation.js";
+export * from "./mldsa44-data-integrity.js";
 
 export type OanVerificationCode =
   | "did_method_mismatch"

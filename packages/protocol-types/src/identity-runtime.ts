@@ -26,3 +26,23 @@ export interface IdentityVerificationReport {
   valid: boolean;
   checks: Array<{ name: string; status: "passed" | "failed" | "not_checked"; code?: string }>;
 }
+
+export interface IdentityKeyCapability {
+  keyId: string;
+  algorithm: "Ed25519" | "SM2" | "ML-DSA-44";
+  publicKey:
+    | {format: "jwk"; algorithm: "Ed25519" | "SM2"; publicKeyJwk: Record<string, unknown>}
+    | {format: "multikey"; algorithm: "ML-DSA-44"; publicKeyMultibase: string};
+  purposes: string[];
+  canSign: boolean;
+}
+
+export interface CryptographicCapabilitiesV2Draft {
+  schemaVersion: "2-draft";
+  identitySigningAlgorithms: ("Ed25519" | "SM2" | "ML-DSA-44")[];
+  credentialIssuanceCryptosuites: ("eddsa-jcs-2022" | "oan-sm2-sm3-jcs-2026" | "mldsa44-jcs-2024")[];
+  credentialVerificationCryptosuites: ("eddsa-jcs-2022" | "oan-sm2-sm3-jcs-2026" | "mldsa44-jcs-2024")[];
+  presentationSigningCryptosuites: ("eddsa-jcs-2022" | "oan-sm2-sm3-jcs-2026" | "mldsa44-jcs-2024")[];
+  presentationVerificationCryptosuites: ("eddsa-jcs-2022" | "oan-sm2-sm3-jcs-2026" | "mldsa44-jcs-2024")[];
+  keys: IdentityKeyCapability[];
+}

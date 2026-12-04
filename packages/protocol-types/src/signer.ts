@@ -3,12 +3,34 @@
 // Initial author: JINLIANG XU
 // Email: jlxufly@gmail.com
 
+import {ml_dsa44} from "@noble/post-quantum/ml-dsa.js";
+import * as MldsaMultikey from "@digitalbazaar/mldsa-multikey";
+
+import {
+  decodeMldsa44PublicKeyMultibase,
+  MLDSA44_SIGNATURE_LENGTH,
+  type OanMultikeyPublicKey,
+} from "./mldsa44.js";
+
+export type OanSigningAlgorithm = "Ed25519" | "SM2" | "ML-DSA-44";
+export type OanSignerPublicKey = OanEd25519PublicJwk | OanSm2Jwk | OanMultikeyPublicKey;
+
 /** Trusted SDK/Runtime interface. Never expose this byte-signing API as an agent tool. */
 export interface OanSigner {
   readonly keyId: string;
-  readonly algorithm: "Ed25519" | "SM2";
-  publicKey(): Promise<Record<string, unknown>>;
+  readonly algorithm: OanSigningAlgorithm;
+  publicKey(): Promise<OanSignerPublicKey>;
   signPreparedInput(input: Uint8Array): Promise<Uint8Array>;
+}
+
+export interface Mldsa44SeedProvider {
+  loadSeed(): Promise<Uint8Array>;
+}
+
+export interface OanEd25519PublicJwk extends Record<string, unknown> {
+  kty: "OKP";
+  crv: "Ed25519";
+  x: string;
 }
 
 export interface OanSm2Jwk extends Record<string, unknown> {
@@ -28,7 +50,7 @@ export async function createJwkOanSigner(
     throw new Error("invalid_ed25519_private_jwk");
   }
   const key = await globalThis.crypto.subtle.importKey("jwk", privateKeyJwk, "Ed25519", false, ["sign"]);
-  const publicJwk = { kty: "OKP", crv: "Ed25519", x: privateKeyJwk.x };
+  const publicJwk: OanEd25519PublicJwk = { kty: "OKP", crv: "Ed25519", x: privateKeyJwk.x };
   return {
     keyId,
     algorithm: "Ed25519",
@@ -70,6 +92,49 @@ export async function createSm2JwkOanSigner(
   };
 }
 
+export async function createMldsa44OanSigner(
+  keyId: string,
+  seedProvider: Mldsa44SeedProvider,
+): Promise<OanSigner> {
+  const suppliedSeed = await seedProvider.loadSeed();
+  if (!(suppliedSeed instanceof Uint8Array) || suppliedSeed.length !== 32) {
+    throw new Error("invalid_mldsa44_seed");
+  }
+  const seed = new Uint8Array(suppliedSeed);
+  try {
+    const {publicKey} = ml_dsa44.keygen(seed);
+    const keyPair = await MldsaMultikey.fromRaw({
+      algorithm: "ML-DSA-44",
+      secretKey: seed,
+      publicKey,
+    });
+    const exported = await keyPair.export({publicKey: true, includeContext: false});
+    const publicKeyMultibase = exported.publicKeyMultibase;
+    if (typeof publicKeyMultibase !== "string") throw new Error("invalid_mldsa44_public_key");
+    decodeMldsa44PublicKeyMultibase(publicKeyMultibase);
+    const signer = keyPair.signer();
+    const verifier = keyPair.verifier();
+    return {
+      keyId,
+      algorithm: "ML-DSA-44",
+      async publicKey() {
+        return {type: "Multikey", publicKeyMultibase};
+      },
+      async signPreparedInput(input) {
+        const prepared = new Uint8Array(input);
+        const signature = new Uint8Array(await signer.sign({data: prepared}));
+        if (signature.length !== MLDSA44_SIGNATURE_LENGTH
+          || !await verifier.verify({data: prepared, signature})) {
+          throw new Error("invalid_mldsa44_signature");
+        }
+        return signature;
+      },
+    };
+  } finally {
+    seed.fill(0);
+  }
+}
+
 /** Adapt to the existing JSON-LD suite: its canonicalization remains authoritative. */
 export async function asDataIntegritySigner(signer: OanSigner, expectedKeyId: string) {
   if (signer.algorithm !== "Ed25519" || signer.keyId !== expectedKeyId) {
@@ -79,7 +144,7 @@ export async function asDataIntegritySigner(signer: OanSigner, expectedKeyId: st
   if (jwk.kty !== "OKP" || jwk.crv !== "Ed25519" || typeof jwk.x !== "string" || "d" in jwk) {
     throw new Error("invalid_signer_public_key");
   }
-  const key = await globalThis.crypto.subtle.importKey("jwk", jwk, "Ed25519", false, ["verify"]);
+  const key = await globalThis.crypto.subtle.importKey("jwk", jwk as JsonWebKey, "Ed25519", false, ["verify"]);
   return {
     id: signer.keyId,
     async sign({ data }: { data: Uint8Array }) {

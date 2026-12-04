@@ -53,8 +53,11 @@
   "dependencies": {
     "@digitalbazaar/ed25519-signature-2020": "^5.4.0",
     "@digitalbazaar/ed25519-verification-key-2020": "^4.1.0",
+    "@digitalbazaar/mldsa-multikey": "^1.0.0",
+    "@noble/post-quantum": "^0.6.1",
     "base58-universal": "^2.0.0",
     "base64url-universal": "^2.0.0",
+    "canonicalize": "^5.1.0",
     "ed25519-signature-2020-context": "^1.1.0",
     "jsonld-signatures": "^11.3.0",
     "sm-crypto": "0.5.9",

@@ -370,10 +370,10 @@ function validateRequestBinding(binding: OanRequestBinding, expectedHolder?: str
       || (expectedHolder !== undefined && !value.verificationMethodId.startsWith(`${expectedHolder}#`))
       || !["registrar", "discovery", "vc_issuer"].includes(value.role)
       || !/^sha256:[0-9a-f]{64}$/.test(value.challengeRequestDigest)
-      || ![EDDSA_JCS_2022, OAN_SM2_SM3_JCS_2026].includes(value.vpCryptosuite)
+      || ![EDDSA_JCS_2022, OAN_SM2_SM3_JCS_2026, MLDSA44_JCS_2024].includes(value.vpCryptosuite)
       || !Array.isArray(value.credentialCryptosuites) || value.credentialCryptosuites.length === 0
       || value.credentialCryptosuites.length > 64 || new Set(value.credentialCryptosuites).size !== value.credentialCryptosuites.length
-      || value.credentialCryptosuites.some(suite => ![EDDSA_JCS_2022, OAN_SM2_SM3_JCS_2026].includes(suite))
+      || value.credentialCryptosuites.some(suite => ![EDDSA_JCS_2022, OAN_SM2_SM3_JCS_2026, MLDSA44_JCS_2024].includes(suite))
       || !Number.isSafeInteger(value.maxPresentationBytes) || value.maxPresentationBytes <= 0 || value.maxPresentationBytes > 16 * 1024 * 1024
       || !Number.isSafeInteger(value.maxCredentials) || value.maxCredentials <= 0 || value.maxCredentials > 256) {
       throw new OanVpError("vp_malformed");

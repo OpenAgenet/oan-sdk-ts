@@ -66,6 +66,7 @@ export const zhCN = {
   "field.createdAt": "创建时间",
   "field.expiresAt": "失效时间",
   "field.cryptosuite": "密码套件",
+  "value.cryptosuite.mldsa44-jcs-2024": "ML-DSA-44（后量子签名）",
   "field.verificationMethod": "验证方法",
   "field.proofPurpose": "证明用途",
   "field.challenge": "随机挑战",

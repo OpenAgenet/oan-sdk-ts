@@ -488,7 +488,8 @@ function compatibleOanCredential(value: JsonObject, type: OanCredentialType): bo
     || Object.keys(subject).some((field) => !OAN_SUBJECT_FIELDS[type].includes(field))) return false;
   const proof = value.proof;
   return sameStrings(stringList(proof["@context"]), [VC_CONTEXT, OAN_CONTEXT])
-    && proof.type === "DataIntegrityProof" && proof.cryptosuite === "eddsa-jcs-2022"
+    && proof.type === "DataIntegrityProof"
+    && ["eddsa-jcs-2022", "oan-sm2-sm3-jcs-2026", "mldsa44-jcs-2024"].includes(String(proof.cryptosuite))
     && nonEmptyString(proof.created) && nonEmptyString(proof.verificationMethod)
     && proof.verificationMethod.startsWith(`${value.issuer}#`)
     && proof.proofPurpose === "assertionMethod" && nonEmptyString(proof.proofValue)
@@ -515,7 +516,7 @@ function compatibleOanPresentation(value: JsonObject): boolean {
   const proof = value.proof;
   return sameStrings(stringList(proof["@context"]), [...OAN_VP_CONTEXTS])
     && proof.type === "DataIntegrityProof"
-    && ["eddsa-jcs-2022", "oan-sm2-sm3-jcs-2026"].includes(String(proof.cryptosuite))
+    && ["eddsa-jcs-2022", "oan-sm2-sm3-jcs-2026", "mldsa44-jcs-2024"].includes(String(proof.cryptosuite))
     && nonEmptyString(proof.created) && nonEmptyString(proof.verificationMethod)
     && proof.verificationMethod.startsWith(`${value.holder}#`)
     && proof.proofPurpose === "authentication" && nonEmptyString(proof.challenge)
@@ -576,7 +577,9 @@ function viewField(value: JsonObject, key: string, locale: VisualizerLocale, bas
   const rawValue = compactDisplayValue(value[key]!);
   const displayValue = key === "type" && Array.isArray(rawValue) && rawValue.every((item) => typeof item === "string")
     ? rawValue.join("/")
-    : rawValue;
+    : key === "cryptosuite" && rawValue === "mldsa44-jcs-2024"
+      ? text(locale, "value.cryptosuite.mldsa44-jcs-2024")
+      : rawValue;
   return {
     key,
     label: fieldLabel(locale, key),

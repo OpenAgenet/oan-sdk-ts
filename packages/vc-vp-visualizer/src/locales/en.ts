@@ -66,6 +66,7 @@ export const en = {
   "field.createdAt": "Created at",
   "field.expiresAt": "Expires at",
   "field.cryptosuite": "Cryptosuite",
+  "value.cryptosuite.mldsa44-jcs-2024": "ML-DSA-44 (post-quantum signature)",
   "field.verificationMethod": "Verification method",
   "field.proofPurpose": "Proof purpose",
   "field.challenge": "Challenge",

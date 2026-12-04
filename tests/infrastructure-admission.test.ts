@@ -146,6 +146,31 @@ test("infrastructure Presentation Request binding fails closed on context substi
     import.meta.url,
   ), "utf8"));
   const extension = vector.request.requestBinding.infrastructureAdmission;
+  for (const suites of [
+    { vpCryptosuite: "mldsa44-jcs-2024", credentialCryptosuites: ["eddsa-jcs-2022"] },
+    { vpCryptosuite: "eddsa-jcs-2022", credentialCryptosuites: ["mldsa44-jcs-2024"] },
+  ] as const) {
+    assert.doesNotThrow(() => presentationRequestSignatureInput({
+      ...vector.request,
+      requestBinding: {
+        ...vector.request.requestBinding,
+        infrastructureAdmission: { ...extension, ...suites },
+      },
+    }));
+  }
+  for (const suites of [
+    { vpCryptosuite: "unknown-suite", credentialCryptosuites: ["eddsa-jcs-2022"] },
+    { vpCryptosuite: "eddsa-jcs-2022", credentialCryptosuites: ["unknown-suite"] },
+    { vpCryptosuite: "eddsa-jcs-2022", credentialCryptosuites: ["eddsa-jcs-2022", "eddsa-jcs-2022"] },
+  ]) {
+    assert.throws(() => presentationRequestSignatureInput({
+      ...vector.request,
+      requestBinding: {
+        ...vector.request.requestBinding,
+        infrastructureAdmission: { ...extension, ...suites },
+      },
+    }), /vp_malformed/);
+  }
   for (const changed of [
     { purpose: "infrastructure-node-reauthentication" },
     { operation: "infrastructure.admission.refresh" },

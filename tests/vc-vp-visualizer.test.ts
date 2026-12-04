@@ -162,6 +162,25 @@ test("unsigned and SM2 presentations remain displayable", () => {
   assert.equal(sm2.profileCompatible, true);
 });
 
+test("ML-DSA-44 credentials and presentations use bilingual suite labels", () => {
+  const mlCredential = credential("OANQualificationCredential");
+  (mlCredential.proof as JsonObject).cryptosuite = "mldsa44-jcs-2024";
+  (mlCredential.proof as JsonObject).verificationMethod = `${issuer}#key-mldsa44`;
+  (mlCredential.proof as JsonObject).proofValue = `u${"A".repeat(3227)}`;
+  const mlPresentation = presentation([mlCredential], true, "mldsa44-jcs-2024");
+  (mlPresentation.proof as JsonObject).verificationMethod = `${subject}#key-mldsa44`;
+  (mlPresentation.proof as JsonObject).proofValue = `u${"A".repeat(3227)}`;
+
+  const zh = model(createVcVpViewModel(mlPresentation, { locale: "zh-CN" }));
+  const en = model(createVcVpViewModel(mlPresentation, { locale: "en" }));
+  assert.equal(zh.profileCompatible, true);
+  assert.equal(zh.credentials?.[0]?.model?.profileCompatible, true);
+  assert.ok(zh.sections.some((section) => section.fields.some((field) =>
+    field.key === "cryptosuite" && field.value === "ML-DSA-44（后量子签名）")));
+  assert.ok(en.sections.some((section) => section.fields.some((field) =>
+    field.key === "cryptosuite" && field.value === "ML-DSA-44 (post-quantum signature)")));
+});
+
 test("a malformed embedded credential does not hide the rest of the VP", () => {
   const value = presentation([credential("OANResourceRegistrationCredential"), { id: "broken" }]);
   const result = model(createVcVpViewModel(value));

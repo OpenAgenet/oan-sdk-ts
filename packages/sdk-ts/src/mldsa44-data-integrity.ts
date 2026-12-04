@@ -31,6 +31,7 @@ export interface Mldsa44DataIntegrityProof {
   verificationMethod: string;
   proofPurpose: string;
   proofValue: string;
+  [key: string]: unknown;
 }
 
 export interface Mldsa44VerificationMethod {
@@ -211,7 +212,10 @@ export async function signMldsa44ObjectDataIntegrity(
     proofPurpose: options.proofPurpose,
   };
   const prepared = await prepareMldsa44DataIntegrityInput(structuredClone(document), proof);
-  return {...proof, proofValue: encodeMldsa44ProofValue(await signer.signPreparedInput(prepared.verifyData))};
+  return {
+    ...proof,
+    proofValue: encodeMldsa44ProofValue(await signer.signPreparedInput(prepared.verifyData)),
+  } as Mldsa44DataIntegrityProof;
 }
 
 export async function verifyMldsa44DataIntegrity(

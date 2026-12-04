@@ -54,7 +54,7 @@ export function builtinCredentialPolicy(credentialType: string): CredentialTypeP
   const common = {
     credentialType,
     schema,
-    allowedCryptosuites: ["eddsa-jcs-2022"],
+    allowedCryptosuites: ["eddsa-jcs-2022", "oan-sm2-sm3-jcs-2026", "mldsa44-jcs-2024"],
     allowedClaims: ["/credentialSubject/id", "/credentialStatus"],
     sensitiveClaims: [],
     maxPresentationSeconds: 60,

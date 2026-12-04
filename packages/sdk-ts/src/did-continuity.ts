@@ -5,11 +5,15 @@
 
 import { decode as base58Decode } from "base58-universal";
 import {
+  decodeMldsa44PublicKeyMultibase,
   didOanDefaultDocumentLoader,
+  MLDSA44_JCS_2024,
   verifyDidOanDataIntegrity,
   type DidDocument,
   type VerificationMethod,
 } from "../../protocol-types/src/index.js";
+import {verifyPreparedMultibase, type OanVerificationKey} from "./presentation-crypto.js";
+import {prepareMldsa44DataIntegrityInput} from "./mldsa44-data-integrity.js";
 
 export interface DidMultikeyUpdateOptions {
   publicKeyMultibase: string;
@@ -29,9 +33,14 @@ export function prepareDidMultikeyContinuityUpdate(
   if (!methodId.startsWith(`${current.id}#`) || methods.some((method) => method.id === methodId)) {
     throw new Error("did_multikey_method_conflict");
   }
-  const key = base58Decode(options.publicKeyMultibase.slice(1));
-  if (!options.publicKeyMultibase.startsWith("z") || key.length !== 34 || key[0] !== 0xed || key[1] !== 0x01) {
-    throw new Error("did_multikey_invalid");
+  if (options.publicKeyMultibase.startsWith("u")) {
+    try { decodeMldsa44PublicKeyMultibase(options.publicKeyMultibase); } catch { throw new Error("did_multikey_invalid"); }
+  } else {
+    let key: Uint8Array;
+    try { key = base58Decode(options.publicKeyMultibase.slice(1)); } catch { throw new Error("did_multikey_invalid"); }
+    if (!options.publicKeyMultibase.startsWith("z") || key.length !== 34 || key[0] !== 0xed || key[1] !== 0x01) {
+      throw new Error("did_multikey_invalid");
+    }
   }
   const method: VerificationMethod = {
     id: methodId,
@@ -51,7 +60,7 @@ export function prepareDidMultikeyContinuityUpdate(
 export async function verifyDidDocumentContinuity(
   previous: DidDocument,
   current: DidDocument,
-  previousPublicKeyJwk: Record<string, unknown>,
+  previousPublicKey: OanVerificationKey,
 ): Promise<void> {
   if (previous.id !== current.id || !previous.proof || !current.proof
     || current.proof.verificationMethod !== previous.proof.verificationMethod) {
@@ -72,12 +81,37 @@ export async function verifyDidDocumentContinuity(
   const loaderFor = (document: DidDocument) => async (url: string) => url === document.id
     ? { contextUrl: null, documentUrl: url, document }
     : didOanDefaultDocumentLoader(url);
-  await verifyDidOanDataIntegrity(previous as Record<string, unknown>, previousPublicKeyJwk, {
-    documentLoader: loaderFor(previous),
-  });
-  await verifyDidOanDataIntegrity(current as Record<string, unknown>, previousPublicKeyJwk, {
-    documentLoader: loaderFor(current),
-  });
+  await verifyContinuityProof(previous, previousPublicKey, loaderFor(previous));
+  await verifyContinuityProof(current, previousPublicKey, loaderFor(current));
+}
+
+async function verifyContinuityProof(
+  document: DidDocument,
+  publicKey: OanVerificationKey,
+  documentLoader: ReturnType<typeof continuityLoader>,
+): Promise<void> {
+  const proof = document.proof as Record<string, unknown> | undefined;
+  if (proof?.cryptosuite === MLDSA44_JCS_2024) {
+    if (publicKey.type !== "Multikey" || typeof publicKey.publicKeyMultibase !== "string") {
+      throw new Error("did_continuity_proof_invalid");
+    }
+    const {proof: _proof, ...unsigned} = document;
+    if (!Array.isArray(proof["@context"]) || JSON.stringify(proof["@context"]) !== JSON.stringify(unsigned["@context"])) {
+      throw new Error("did_continuity_proof_invalid");
+    }
+    const prepared = await prepareMldsa44DataIntegrityInput(unsigned as Record<string, unknown>, proof);
+    if (!await verifyPreparedMultibase(MLDSA44_JCS_2024, prepared.verifyData, String(proof.proofValue), publicKey)) {
+      throw new Error("did_continuity_proof_invalid");
+    }
+    return;
+  }
+  await verifyDidOanDataIntegrity(document as Record<string, unknown>, publicKey, {documentLoader});
+}
+
+function continuityLoader(document: DidDocument) {
+  return async (url: string) => url === document.id
+    ? {contextUrl: null, documentUrl: url, document}
+    : didOanDefaultDocumentLoader(url);
 }
 
 function stableJson(value: unknown): string {

@@ -8,6 +8,7 @@ import {
   OAN_PRESENTATION_REQUEST_SIGNATURE,
   EDDSA_JCS_2022,
   OAN_SM2_SM3_JCS_2026,
+  OAN_VP_CONTEXTS,
   OanVpError,
   type OanCredentialRequirement,
   type OanCredentialRequirementItem,
@@ -16,6 +17,8 @@ import {
   type OanSignedPresentationRequest,
 } from "../../protocol-types/src/presentation.js";
 import type { OanSigner } from "../../protocol-types/src/signer.js";
+import { MLDSA44_JCS_2024 } from "../../protocol-types/src/mldsa44.js";
+import type { OanVerificationKey } from "./presentation-crypto.js";
 import { INFRASTRUCTURE_ADMISSION_REQUEST_BINDING_PROFILE } from "../../protocol-types/src/infrastructure-admission.js";
 import { canonicalJson } from "./index.js";
 import { cryptosuiteForSigner, signPreparedMultibase, verifyPreparedMultibase } from "./presentation-crypto.js";
@@ -98,12 +101,26 @@ export async function signPresentationRequest(
 ): Promise<OanSignedPresentationRequest> {
   validatePresentationRequest(request);
   if (!signer.keyId.startsWith(`${request.verifier}#`)) throw new OanVpError("vp_malformed");
-  const proofValue = await signPreparedMultibase(signer, presentationRequestSignatureInput(request));
+  const cryptosuite = cryptosuiteForSigner(signer);
+  const proofConfiguration = cryptosuite === MLDSA44_JCS_2024 ? {
+    "@context": [...OAN_VP_CONTEXTS] as [...typeof OAN_VP_CONTEXTS],
+    type: "DataIntegrityProof" as const,
+    cryptosuite,
+    created: request.createdAt,
+    verificationMethod: signer.keyId,
+    proofPurpose: "authentication" as const,
+  } : undefined;
+  const proofValue = await signPreparedMultibase(
+    signer,
+    proofConfiguration
+      ? await mldsa44PresentationRequestSignatureInput(request, proofConfiguration)
+      : presentationRequestSignatureInput(request),
+  );
   return {
     request,
-    signature: {
+    signature: proofConfiguration ? {...proofConfiguration, proofValue} : {
       type: "DataIntegrityProof",
-      cryptosuite: cryptosuiteForSigner(signer),
+      cryptosuite,
       verificationMethod: signer.keyId,
       proofPurpose: "authentication",
       proofValue,
@@ -113,14 +130,16 @@ export async function signPresentationRequest(
 
 export async function verifySignedPresentationRequest(
   signed: OanSignedPresentationRequest,
-  publicKeyJwk: Record<string, unknown>,
+  publicKey: OanVerificationKey,
 ): Promise<void> {
   validateSignedPresentationRequestShape(signed);
   if (!await verifyPreparedMultibase(
     signed.signature.cryptosuite,
-    presentationRequestSignatureInput(signed.request),
+    signed.signature.cryptosuite === MLDSA44_JCS_2024
+      ? await mldsa44PresentationRequestSignatureInput(signed.request, proofWithoutValue(signed.signature))
+      : presentationRequestSignatureInput(signed.request),
     signed.signature.proofValue,
-    publicKeyJwk,
+    publicKey,
   )) throw new OanVpError("vp_request_signature_invalid");
 }
 
@@ -150,18 +169,48 @@ export function presentationRequestSignatureInput(request: OanPresentationReques
   }));
 }
 
+async function mldsa44PresentationRequestSignatureInput(
+  request: OanPresentationRequest,
+  proofConfiguration: Omit<OanSignedPresentationRequest["signature"], "proofValue">,
+): Promise<Uint8Array> {
+  const proofHash = new Uint8Array(await crypto.subtle.digest(
+    "SHA-256", new TextEncoder().encode(canonicalJson(proofConfiguration)),
+  ));
+  const documentHash = new Uint8Array(await crypto.subtle.digest(
+    "SHA-256", new TextEncoder().encode(canonicalJson({...request, "@context": proofConfiguration["@context"]})),
+  ));
+  const input = new Uint8Array(64);
+  input.set(proofHash);
+  input.set(documentHash, 32);
+  return input;
+}
+
+function proofWithoutValue(
+  proof: OanSignedPresentationRequest["signature"],
+): Omit<OanSignedPresentationRequest["signature"], "proofValue"> {
+  const {proofValue: _proofValue, ...configuration} = proof;
+  return configuration;
+}
+
 function validateSignedPresentationRequestShape(signed: OanSignedPresentationRequest): void {
   if (!isRecord(signed) || !isRecord(signed.signature)) throw new OanVpError("vp_malformed");
   validatePresentationRequest(signed.request);
   const proof = signed.signature;
-  if (Object.keys(proof).some(key => !["type", "cryptosuite", "verificationMethod", "proofPurpose", "proofValue"].includes(key))
+  if (Object.keys(proof).some(key => !["@context", "type", "cryptosuite", "created", "verificationMethod", "proofPurpose", "proofValue"].includes(key))
     || proof.type !== "DataIntegrityProof"
-    || ![EDDSA_JCS_2022, OAN_SM2_SM3_JCS_2026].includes(proof.cryptosuite)
+    || ![EDDSA_JCS_2022, OAN_SM2_SM3_JCS_2026, MLDSA44_JCS_2024].includes(proof.cryptosuite)
     || proof.proofPurpose !== "authentication"
     || !proof.verificationMethod.startsWith(`${signed.request.verifier}#`)
     || !bounded(proof.verificationMethod, 1, 1024)
-    || !bounded(proof.proofValue, 2, 1024)
-    || !/^z[1-9A-HJ-NP-Za-km-z]+$/.test(proof.proofValue)) {
+    || (proof.cryptosuite === MLDSA44_JCS_2024
+      ? !Array.isArray(proof["@context"]) || proof["@context"].length !== OAN_VP_CONTEXTS.length
+        || proof["@context"].some((entry, index) => entry !== OAN_VP_CONTEXTS[index])
+        || proof.created !== signed.request.createdAt
+        || typeof proof.proofValue !== "string" || proof.proofValue.length !== 3228
+        || !/^u[A-Za-z0-9_-]+$/.test(proof.proofValue)
+      : proof["@context"] !== undefined || proof.created !== undefined
+        || !bounded(proof.proofValue, 2, 1024)
+        || !/^z[1-9A-HJ-NP-Za-km-z]+$/.test(proof.proofValue))) {
     throw new OanVpError("vp_request_signature_invalid");
   }
 }

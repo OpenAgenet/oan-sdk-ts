@@ -13,6 +13,11 @@ import {
 import type { ResourcePackage } from "../../protocol-types/src/index.js";
 import { decode as base58Decode } from "base58-universal";
 import { canonicalJson, hashDidDocumentWithProof, hashRegistrationPackageBinding, verifyResourcePackageShape, verifyVerifiableCredentialWithDidDocument } from "./index.js";
+import {
+  verifyMldsa44DataIntegrity,
+  type Mldsa44DataIntegrityProof,
+  type Mldsa44VerificationMethod,
+} from "./mldsa44-data-integrity.js";
 
 export interface PinnedRootAnchor {
   rootDid: string;
@@ -190,13 +195,37 @@ export async function verifyPinnedRootPackage(input: {
 /** Verify document proof against a pinned public key. Registration trust is separate. */
 export async function verifyPinnedDidDocument(
   document: DidDocument,
-  options: { expectedDid: string; publicKeyJwk: Record<string, unknown>; documentLoader?: DidOanDocumentLoader },
+  options: {
+    expectedDid: string;
+    publicKeyJwk?: Record<string, unknown>;
+    publicKeyMultibase?: string;
+    documentLoader?: DidOanDocumentLoader;
+  },
 ): Promise<IdentityVerificationReport> {
   if (document.id !== options.expectedDid) {
     return { valid: false, checks: [{ name: "did_binding", status: "failed", code: "did_mismatch" }] };
   }
   try {
-    await verifyDidOanDataIntegrity(document as Record<string, unknown>, options.publicKeyJwk, options);
+    const proof = document.proof as unknown as Record<string, unknown> | undefined;
+    if (proof?.cryptosuite === "mldsa44-jcs-2024") {
+      const methodId = typeof proof.verificationMethod === "string" ? proof.verificationMethod : "";
+      const method = document.verificationMethod?.find(value => value.id === methodId);
+      if (!method || method.type !== "Multikey" || method.controller !== document.id
+        || typeof method.publicKeyMultibase !== "string" || method.publicKeyJwk !== undefined
+        || method.publicKeyMultibase !== options.publicKeyMultibase
+        || proof.proofPurpose !== "assertionMethod"
+        || !document.assertionMethod?.includes(methodId)) throw new Error("document_verification_failed");
+      const unsigned = structuredClone(document) as unknown as Record<string, unknown>;
+      delete unsigned.proof;
+      await verifyMldsa44DataIntegrity(
+        unsigned,
+        structuredClone(proof) as unknown as Mldsa44DataIntegrityProof,
+        method as Mldsa44VerificationMethod,
+      );
+    } else {
+      if (!options.publicKeyJwk) throw new Error("document_verification_failed");
+      await verifyDidOanDataIntegrity(document as Record<string, unknown>, options.publicKeyJwk, options);
+    }
     return { valid: true, checks: [
       { name: "document_proof", status: "passed" },
       { name: "registration_trust", status: "not_checked" },

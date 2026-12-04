@@ -630,9 +630,10 @@ export function parseDidOanVerifiableCredential(
     throw new Error("invalid_oan_profile_credential");
   }
   const proof = credential.proof as Record<string, unknown>;
-  if (proof.type !== "DataIntegrityProof" || proof.cryptosuite !== "eddsa-jcs-2022"
+  if (proof.type !== "DataIntegrityProof" || !["eddsa-jcs-2022", "oan-sm2-sm3-jcs-2026", "mldsa44-jcs-2024"].includes(String(proof.cryptosuite))
     || proof.proofPurpose !== "assertionMethod" || typeof proof.proofValue !== "string"
-    || !proof.proofValue.startsWith("z")
+    || (["eddsa-jcs-2022", "oan-sm2-sm3-jcs-2026"].includes(String(proof.cryptosuite)) && !proof.proofValue.startsWith("z"))
+    || (proof.cryptosuite === "mldsa44-jcs-2024" && !proof.proofValue.startsWith("u"))
     || typeof proof.verificationMethod !== "string"
     || !proof.verificationMethod.startsWith(`${credential.issuer}#`)) {
     throw new Error("invalid_oan_profile_credential_proof");

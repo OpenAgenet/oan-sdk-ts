@@ -721,6 +721,7 @@ export * from "./credential-context.js";
 export * from "./delegation.js";
 export * from "./strict-json.js";
 export * from "./signer.js";
+export * from "./mldsa44-data-integrity.js";
 export * from "./verification.js";
 
 export * from "./registration-material.js";

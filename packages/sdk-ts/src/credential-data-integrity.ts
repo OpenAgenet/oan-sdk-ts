@@ -7,14 +7,20 @@ import { decode as base64urlDecode, encode as base64urlEncode } from 'base64url-
 import { decode as base58Decode, encode as base58Encode } from 'base58-universal';
 import type { OanSigner } from '../../protocol-types/src/signer.js';
 import type { DidDocument } from '../../protocol-types/src/index.js';
+import {
+  decodeMldsa44PublicKeyMultibase,
+  MLDSA44_JCS_2024,
+  type OanMultikeyPublicKey,
+} from '../../protocol-types/src/mldsa44.js';
+import { OAN_SM2_SM3_JCS_2026 } from '../../protocol-types/src/presentation.js';
 import { canonicalJson } from './index.js';
-import { signPreparedMultibase, verifyPreparedMultibase } from './presentation-crypto.js';
+import { cryptosuiteForSigner, signPreparedMultibase, verifyPreparedMultibase } from './presentation-crypto.js';
 import { validateCurrentCredentialStructure } from './credential-representation.js';
 
 export interface CredentialDataIntegrityProof {
   '@context': [string, string];
   type: 'DataIntegrityProof';
-  cryptosuite: 'eddsa-jcs-2022';
+  cryptosuite: 'eddsa-jcs-2022' | typeof OAN_SM2_SM3_JCS_2026 | typeof MLDSA44_JCS_2024;
   created: string;
   verificationMethod: string;
   proofPurpose: 'assertionMethod';
@@ -43,7 +49,7 @@ export async function signVerifiableCredential(
   signer: OanSigner,
   created = new Date().toISOString(),
 ): Promise<Record<string, unknown>> {
-  if (signer.algorithm !== 'Ed25519' || 'proof' in unsecuredCredential
+  if (!['Ed25519', 'SM2', 'ML-DSA-44'].includes(signer.algorithm) || 'proof' in unsecuredCredential
     || typeof unsecuredCredential.issuer !== 'string'
     || !signer.keyId.startsWith(`${unsecuredCredential.issuer}#`)) throw new Error('vp_credential_invalid');
   const proofConfiguration = {
@@ -52,7 +58,7 @@ export async function signVerifiableCredential(
       'https://www.openagenet.xyz/ns/credentials',
     ] as [string, string],
     type: 'DataIntegrityProof' as const,
-    cryptosuite: 'eddsa-jcs-2022' as const,
+    cryptosuite: cryptosuiteForSigner(signer),
     created: new Date(Date.parse(created)).toISOString(),
     verificationMethod: signer.keyId,
     proofPurpose: 'assertionMethod' as const,
@@ -67,13 +73,13 @@ export async function signVerifiableCredential(
 
 export async function verifyVerifiableCredential(
   credential: Record<string, unknown>,
-  publicKeyJwk: Record<string, unknown>,
+  publicKey: Record<string, unknown> | OanMultikeyPublicKey,
 ): Promise<void> {
   validateCurrentCredentialStructure(credential);
   const proof = credential.proof as CredentialDataIntegrityProof;
   const { proofValue, ...proofConfiguration } = proof;
   if (!await verifyPreparedMultibase(
-    'eddsa-jcs-2022', await credentialSignatureInput(credential, proofConfiguration), proofValue, publicKeyJwk,
+    proof.cryptosuite, await credentialSignatureInput(credential, proofConfiguration), proofValue, publicKey,
   )) throw new Error('vp_credential_invalid');
 }
 
@@ -88,16 +94,33 @@ export async function verifyVerifiableCredentialWithDidDocument(
     throw new Error('vp_credential_invalid');
   }
   const method = didDocument.verificationMethod?.find((entry) => entry.id === proof.verificationMethod);
-  if (!method || method.type !== 'Multikey' || method.controller !== issuer
-    || typeof method.publicKeyMultibase !== 'string' || method.publicKeyJwk !== undefined) {
+  if (!method || method.controller !== issuer) {
     throw new Error('vp_credential_invalid');
   }
-  const bytes = base58Decode(method.publicKeyMultibase.slice(1));
+  if (proof.cryptosuite === MLDSA44_JCS_2024) {
+    if (method.type !== 'Multikey' || typeof method.publicKeyMultibase !== 'string'
+      || method.publicKeyJwk !== undefined) throw new Error('vp_credential_invalid');
+    try { decodeMldsa44PublicKeyMultibase(method.publicKeyMultibase); } catch { throw new Error('vp_credential_invalid'); }
+    await verifyVerifiableCredential(credential, {
+      type: 'Multikey', publicKeyMultibase: method.publicKeyMultibase,
+    });
+    return;
+  }
+  if (proof.cryptosuite === OAN_SM2_SM3_JCS_2026) {
+    if (method.type !== 'SM2VerificationKey2020' || method.publicKeyMultibase !== undefined
+      || !method.publicKeyJwk || typeof method.publicKeyJwk !== 'object') {
+      throw new Error('vp_credential_invalid');
+    }
+    await verifyVerifiableCredential(credential, method.publicKeyJwk as Record<string, unknown>);
+    return;
+  }
+  if (method.type !== 'Multikey' || typeof method.publicKeyMultibase !== 'string'
+    || method.publicKeyJwk !== undefined) throw new Error('vp_credential_invalid');
+  let bytes: Uint8Array;
+  try { bytes = base58Decode(method.publicKeyMultibase.slice(1)); } catch { throw new Error('vp_credential_invalid'); }
   if (!method.publicKeyMultibase.startsWith('z') || bytes.length !== 34
     || bytes[0] !== 0xed || bytes[1] !== 0x01) throw new Error('vp_credential_invalid');
-  await verifyVerifiableCredential(credential, {
-    kty: 'OKP', crv: 'Ed25519', x: base64urlEncode(bytes.slice(2)),
-  });
+  await verifyVerifiableCredential(credential, {kty: 'OKP', crv: 'Ed25519', x: base64urlEncode(bytes.slice(2))});
 }
 
 export function ed25519PublicKeyMultibase(publicKeyJwk: Record<string, unknown>): string {

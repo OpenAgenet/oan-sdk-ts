@@ -192,6 +192,28 @@ export async function signMldsa44DataIntegrity(
   return {...proof, proofValue} as Mldsa44DataIntegrityProof;
 }
 
+export async function signMldsa44ObjectDataIntegrity(
+  document: Record<string, unknown>,
+  signer: OanSigner,
+  options: {created: string; proofPurpose: string},
+): Promise<Mldsa44DataIntegrityProof> {
+  if (signer.algorithm !== "ML-DSA-44") throw new Error("cryptosuite_key_mismatch");
+  const contexts = document["@context"];
+  if (!Array.isArray(contexts) || contexts.length === 0
+    || contexts.some(value => typeof value !== "string")
+    || new Set(contexts).size !== contexts.length) throw new Error("invalid_mldsa44_context");
+  const proof: Omit<Mldsa44DataIntegrityProof, "proofValue"> = {
+    "@context": structuredClone(contexts),
+    type: "DataIntegrityProof",
+    cryptosuite: MLDSA44_JCS_2024,
+    created: normalizeCreated(options.created),
+    verificationMethod: signer.keyId,
+    proofPurpose: options.proofPurpose,
+  };
+  const prepared = await prepareMldsa44DataIntegrityInput(structuredClone(document), proof);
+  return {...proof, proofValue: encodeMldsa44ProofValue(await signer.signPreparedInput(prepared.verifyData))};
+}
+
 export async function verifyMldsa44DataIntegrity(
   document: Record<string, unknown>,
   proof: Mldsa44DataIntegrityProof,

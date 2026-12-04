@@ -4,6 +4,7 @@
 // Email: jlxufly@gmail.com
 
 import { OanVpError } from "../../protocol-types/src/presentation.js";
+import { MLDSA44_PROOF_VALUE_LENGTH } from "../../protocol-types/src/mldsa44.js";
 import { builtinCredentialPolicy } from "./credential-policy.js";
 import { MAX_PRESENTATION_BYTES } from "./presentation.js";
 import { parseJsonWithoutDuplicateKeys } from "./strict-json.js";
@@ -106,12 +107,16 @@ export function validateCurrentCredentialStructure(value: Record<string, unknown
     || !Array.isArray(proof["@context"])
     || proof["@context"].length !== contexts.length
     || proof["@context"].some((entry, index) => entry !== contexts[index])
-    || proof.cryptosuite !== "eddsa-jcs-2022"
+    || !["eddsa-jcs-2022", "oan-sm2-sm3-jcs-2026", "mldsa44-jcs-2024"].includes(String(proof.cryptosuite))
     || typeof proof.created !== "string" || !Number.isFinite(Date.parse(proof.created))
     || proof.proofPurpose !== "assertionMethod"
     || typeof proof.verificationMethod !== "string"
     || !proof.verificationMethod.startsWith(`${value.issuer}#`)
-    || typeof proof.proofValue !== "string" || !/^z[1-9A-HJ-NP-Za-km-z]+$/.test(proof.proofValue)) {
+    || typeof proof.proofValue !== "string"
+    || (["eddsa-jcs-2022", "oan-sm2-sm3-jcs-2026"].includes(String(proof.cryptosuite))
+      && !/^z[1-9A-HJ-NP-Za-km-z]+$/.test(proof.proofValue))
+    || (proof.cryptosuite === "mldsa44-jcs-2024"
+      && (proof.proofValue.length !== MLDSA44_PROOF_VALUE_LENGTH || !/^u[A-Za-z0-9_-]+$/.test(proof.proofValue)))) {
     throw new OanVpError("vp_credential_invalid");
   }
   if (Object.keys(proof).some((field) => !PROOF_FIELDS.has(field))) throw new OanVpError("vp_credential_invalid");

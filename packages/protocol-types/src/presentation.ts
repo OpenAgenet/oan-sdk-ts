@@ -4,6 +4,7 @@
 // Email: jlxufly@gmail.com
 
 import type { InfrastructureAdmissionRequestBinding } from "./infrastructure-admission.js";
+import { MLDSA44_JCS_2024 } from "./mldsa44.js";
 
 export const OAN_VP_REQUEST_PROFILE = "oan-vp-request" as const;
 export const OAN_VP_PROFILE = "oan-vp" as const;
@@ -14,6 +15,7 @@ export const OAN_VP_CONTEXTS = [
 export const OAN_VP_TYPES = ["VerifiablePresentation", "OanAgentPresentation"] as const;
 export const EDDSA_JCS_2022 = "eddsa-jcs-2022" as const;
 export const OAN_SM2_SM3_JCS_2026 = "oan-sm2-sm3-jcs-2026" as const;
+export type OanPresentationCryptosuite = typeof EDDSA_JCS_2022 | typeof OAN_SM2_SM3_JCS_2026 | typeof MLDSA44_JCS_2024;
 export const OAN_PRESENTATION_REQUEST_SIGNATURE = "oan-presentation-request-signature" as const;
 
 export const OAN_VP_ERROR_CODES = [
@@ -24,7 +26,7 @@ export const OAN_VP_ERROR_CODES = [
   "vp_holder_relationship_invalid", "vp_credential_missing", "vp_credential_invalid",
   "vp_credential_expired", "vp_credential_revoked", "vp_credential_status_unknown",
   "vp_issuer_untrusted", "vp_issuer_authorization_time_invalid", "vp_governance_rejected",
-  "vp_policy_denied", "vp_too_large",
+  "vp_policy_denied", "vp_too_large", "vp_crypto_timeout", "vp_crypto_budget_exceeded",
 ] as const;
 
 export type OanVpErrorCode = typeof OAN_VP_ERROR_CODES[number];
@@ -78,8 +80,10 @@ export interface OanPresentationRequest {
 }
 
 export interface OanPresentationRequestProof {
+  "@context"?: [...typeof OAN_VP_CONTEXTS];
   type: "DataIntegrityProof";
-  cryptosuite: typeof EDDSA_JCS_2022 | typeof OAN_SM2_SM3_JCS_2026;
+  cryptosuite: OanPresentationCryptosuite;
+  created?: string;
   verificationMethod: string;
   proofPurpose: "authentication";
   proofValue: string;
@@ -107,7 +111,7 @@ export interface OanPresentationContext {
 export interface OanPresentationProof {
   "@context": [...typeof OAN_VP_CONTEXTS];
   type: "DataIntegrityProof";
-  cryptosuite: typeof EDDSA_JCS_2022 | typeof OAN_SM2_SM3_JCS_2026;
+  cryptosuite: OanPresentationCryptosuite;
   created: string;
   verificationMethod: string;
   proofPurpose: "authentication";
@@ -182,6 +186,8 @@ export interface OanCredentialVerificationResult {
   type: string;
   issuer: string;
   subject: string;
+  cryptosuite: OanPresentationCryptosuite;
+  verificationMethod: string;
   signature: OanVerificationCheckState;
   status: OanCredentialStatusState;
   issuerAuthorization: OanVerificationCheckState;

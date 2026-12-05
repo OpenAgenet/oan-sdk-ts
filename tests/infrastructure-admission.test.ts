@@ -11,6 +11,7 @@ import {
 } from "../packages/sdk-ts/src/index.js";
 import {
   createJwkOanSigner,
+  createMldsa44OanSigner,
   createSm2JwkOanSigner,
 } from "../packages/protocol-types/src/signer.js";
 import {
@@ -82,6 +83,61 @@ test("Ed25519 and SM2 sign and verify the same Presentation Request contract", a
   await assert.rejects(() => verifySignedPresentationRequest({
     ...sm2Signed, request: { ...sm2Signed.request, operation: "infrastructure.admission.refresh" },
   }, sm2PublicJwk), /vp_request_signature_invalid/);
+});
+
+test("ML-DSA-44 signs and verifies infrastructure admission documents with strict proof encoding", async () => {
+  const method = `${holderDid}#key-mldsa44`;
+  const seed = new Uint8Array(32).fill(73);
+  const signer = await createMldsa44OanSigner(method, {
+    async loadSeed() { return new Uint8Array(seed); },
+  });
+  const publicKey = await signer.publicKey();
+  const unsigned: Omit<InfrastructureAdmissionChallengeRequest, "proof"> = {
+    profile: "oan-infrastructure-admission-challenge-v1",
+    requestId: "request-mldsa44-1",
+    idempotencyKey: "idempotency-mldsa44-1",
+    subjectDid: holderDid,
+    role: "registrar",
+    instanceId: "registrar-mldsa44-1",
+    bootId: "boot-mldsa44-with-entropy",
+    verificationMethodId: method,
+    endpoint: "https://registrar.example.com/",
+    didDocumentStableHash: `sha256:${"a".repeat(64)}`,
+    clientNonce: "client-mldsa44-with-entropy",
+    supportedVpProfiles: ["oan-vp"],
+    supportedCryptosuites: ["mldsa44-jcs-2024", "eddsa-jcs-2022"],
+    supportedProtocolVersions: ["1.0"],
+  };
+  const signed = await signInfrastructureAdmissionDocument<InfrastructureAdmissionChallengeRequest>(
+    unsigned,
+    signer,
+    "authentication",
+  );
+
+  assert.equal(signed.proof.cryptosuite, "mldsa44-jcs-2024");
+  assert.equal(signed.proof.proofValue.length, 3228);
+  await verifyInfrastructureAdmissionDocument(signed, publicKey);
+
+  for (const proofValue of [
+    signed.proof.proofValue.slice(0, -1),
+    `z${signed.proof.proofValue.slice(1)}`,
+    `${signed.proof.proofValue}=`,
+  ]) {
+    await assert.rejects(
+      () => verifyInfrastructureAdmissionDocument({
+        ...signed,
+        proof: { ...signed.proof, proofValue },
+      }, publicKey),
+      /admission_node_signature_invalid/,
+    );
+  }
+  await assert.rejects(
+    () => verifyInfrastructureAdmissionDocument({
+      ...signed,
+      proof: { ...signed.proof, cryptosuite: "eddsa-jcs-2022" },
+    }, publicKey),
+    /admission_node_signature_invalid/,
+  );
 });
 
 test("shared Rust and TypeScript request vectors remain byte compatible", async () => {

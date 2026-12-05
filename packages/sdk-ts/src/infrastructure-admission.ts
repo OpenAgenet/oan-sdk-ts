@@ -23,10 +23,19 @@ import {
   EDDSA_JCS_2022,
   OAN_SM2_SM3_JCS_2026,
 } from "../../protocol-types/src/presentation.js";
+import {
+  decodeMldsa44ProofValue,
+  MLDSA44_JCS_2024,
+} from "../../protocol-types/src/mldsa44.js";
 import type { OanSigner } from "../../protocol-types/src/signer.js";
 import type { OanVcIssuerAuthorizationCredential } from "../../protocol-types/src/index.js";
 import { canonicalJson } from "./index.js";
-import { cryptosuiteForSigner, signPreparedMultibase, verifyPreparedMultibase } from "./presentation-crypto.js";
+import {
+  cryptosuiteForSigner,
+  signPreparedMultibase,
+  verifyPreparedMultibase,
+  type OanVerificationKey,
+} from "./presentation-crypto.js";
 import { parseJsonWithoutDuplicateKeys } from "./strict-json.js";
 import { validateOanCredentialSchemaBindings } from "./credential-representation.js";
 
@@ -93,14 +102,14 @@ export async function signInfrastructureAdmissionDocument<T extends AdmissionDoc
 
 export async function verifyInfrastructureAdmissionDocument(
   document: AdmissionDocument,
-  publicKeyJwk: Record<string, unknown>,
+  publicKey: OanVerificationKey,
 ): Promise<void> {
   validateInfrastructureAdmissionDocument(document);
   if (!await verifyPreparedMultibase(
     document.proof.cryptosuite,
     infrastructureAdmissionSignatureInput(document),
     document.proof.proofValue,
-    publicKeyJwk,
+    publicKey,
   )) throw new Error("admission_node_signature_invalid");
 }
 
@@ -294,11 +303,25 @@ function validateBinding(value: Record<string, unknown>): void {
 function validateProof(value: unknown, controller: unknown, purpose: string): void {
   if (!isRecord(value)) throw new Error("admission_node_signature_invalid");
   exactKeys(value, ["type", "cryptosuite", "verificationMethod", "proofPurpose", "proofValue"]);
-  if (value.type !== "DataIntegrityProof" || ![EDDSA_JCS_2022, OAN_SM2_SM3_JCS_2026].includes(String(value.cryptosuite) as never)
+  if (value.type !== "DataIntegrityProof"
+    || ![EDDSA_JCS_2022, OAN_SM2_SM3_JCS_2026, MLDSA44_JCS_2024].includes(String(value.cryptosuite) as never)
     || value.proofPurpose !== purpose || !methodFor(value.verificationMethod, controller)
-    || !bounded(value.proofValue, 2, 1024) || !/^z[1-9A-HJ-NP-Za-km-z]+$/.test(String(value.proofValue))) {
+    || !validAdmissionProofValue(value.cryptosuite, value.proofValue)) {
     throw new Error("admission_node_signature_invalid");
   }
+}
+
+function validAdmissionProofValue(cryptosuite: unknown, proofValue: unknown): boolean {
+  if (typeof proofValue !== "string") return false;
+  if (cryptosuite === MLDSA44_JCS_2024) {
+    try {
+      decodeMldsa44ProofValue(proofValue);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  return bounded(proofValue, 2, 1024) && /^z[1-9A-HJ-NP-Za-km-z]+$/.test(proofValue);
 }
 
 function exactKeys(value: Record<string, unknown>, keys: string[], optional: string[] = []): void {

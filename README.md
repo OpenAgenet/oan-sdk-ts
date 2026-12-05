@@ -6,6 +6,8 @@ Email: jlxufly@gmail.com
 
 # OAN SDK TypeScript
 
+[English](README.md) | [简体中文](README.zh-CN.md)
+
 TypeScript SDK for OpenAgenet (OAN), an open infrastructure project for the
 Internet of Agents (IoA). The SDK gives applications, skills, and developer
 tools a typed way to work with DID-based OAN resource registration, semantic

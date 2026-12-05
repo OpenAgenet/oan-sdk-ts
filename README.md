@@ -6,21 +6,83 @@ Email: jlxufly@gmail.com
 
 # OAN SDK TypeScript
 
+[English](README.md) | [简体中文](README.zh-CN.md)
+
 TypeScript SDK for OpenAgenet (OAN), an open infrastructure project for the
 Internet of Agents (IoA). The SDK gives applications, skills, and developer
 tools a typed way to work with DID-based OAN resource registration, semantic
 discovery, lifecycle checks, and verification before invocation.
 
+The SDK is the primary application-facing protocol layer for JavaScript and
+TypeScript. It translates OAN wire contracts into typed clients and composable
+helpers, so browser applications, backend services, CLIs, Skills, and test
+harnesses do not need to reproduce canonicalization, DID continuity, resource
+package binding, VC/VP, governance, or lifecycle rules.
+
+It combines stateless protocol functions with optional local identity storage
+and HTTP clients. Applications can use only the pieces they need: create a
+resource draft, sign with an injected key provider, register through a chosen
+Registrar, discover through a chosen Discovery node, verify returned evidence,
+render a credential, or hand stateful identity work to Identity Runtime.
+
+The package is designed for both the official OAN network and independently
+operated compatible deployments. Endpoint selection is explicit, private keys
+stay under caller control, and protocol results retain the evidence needed for
+the application to make its own product and business decisions.
+
 The active SDK surface is resource-oriented and uses `did:oan` identifiers.
 Client code should discover and verify Resource packages for Agent Service,
-Skill, MCP Server, and Tool/API resources instead of using legacy Agent-only
-routes.
+Skill, MCP Server, and Tool/API resources through the current resource routes.
 
 Published package:
 
 ```powershell
 npm install @openagenet/oan-sdk-ts
 ```
+
+## Current Capabilities
+
+- typed clients for Registrar, Root, CDN, Discovery, and Trust Indexer
+- `did:oan` creation, continuity, and DID Document validation
+- resource drafts and signed registration material for all four OAN resource types
+- controller authorization and local identity-store helpers
+- W3C VC issuance, status, revocation, reissuance, and verification helpers
+- W3C VP request, creation, verification, policy, and delegation helpers
+- Ed25519, SM2, and ML-DSA-44 Data Integrity support
+- infrastructure authorization and VP-based node-admission protocol helpers
+- governance and historical trust-state clients
+- stateless English and Simplified Chinese VC/VP visualization to HTML, SVG,
+  and PNG
+
+The registration toolchain covers the full client-side preparation path. It
+creates or loads an identity, generates a resource-appropriate DID Document,
+normalizes metadata, computes package and proof digests, binds an optional
+controller authorization, and produces the signed submission expected by the
+Registrar. Draft helpers remain reviewable, while finalization helpers enforce
+the current wire contract before a network write.
+
+The discovery toolchain supports exact DID resolution, structured and semantic
+queries, explanations, status reads, version inspection, and lifecycle polling.
+Verification helpers check DID/resource/package bindings and expose concise
+trust summaries without turning a semantic score or HTTP success into a trust
+decision.
+
+The identity toolchain implements current W3C VC/VP structures and OAN Data
+Integrity profiles. It can issue and verify credentials, construct and evaluate
+Presentation Requests, select complete credentials, create and verify holder
+proofs, apply AND/`oneOf` requirements, validate delegation metadata, and bind
+presentations to audience, purpose, operation, session, and request digest.
+
+Governance and lifecycle helpers cover infrastructure grants, node-admission
+proofs, current and historical trust reads, registration credential status,
+revocation publication, reissuance, and bounded polling. The same contracts are
+used by the Rust protocol workspace, enabling cross-language fixtures to detect
+canonicalization and signature incompatibilities before deployment.
+
+The visualization package accepts raw VC or VP JSON and produces a normalized
+view model plus HTML, SVG, or PNG. It recognizes OAN credential types, supports
+English and Simplified Chinese field labels, omits unavailable fields, and does
+not fetch, mutate, sign, or verify the supplied object.
 
 ## Packages
 
@@ -31,10 +93,10 @@ npm install @openagenet/oan-sdk-ts
   lifecycle observation helpers.
 - `packages/sdk-ts`: SDK core helpers for DID shape checks, resource package
   binding checks, exact-version checks, lifecycle checks, and artifact reference
-  extraction, plus OAN VP Profile v1 Presentation Request and complete-VC
+  extraction, plus OAN Presentation Request and complete-VC
   presentation helpers.
 - `packages/governance-ts`: governance-facing SDK helpers built around current
-  trust-indexer read APIs and future chain-governance integration.
+  Trust Indexer reads and credential-revocation protocol operations.
 - `packages/vc-vp-visualizer`: stateless browser-oriented VC/VP view-model,
   HTML, SVG, and PNG helpers with English and Simplified Chinese labels.
 
@@ -91,7 +153,6 @@ console.log(didDocument);
 
 // const registration = await client.registerResource(completeSignedSubmission);
 
-const registration = await client.registerResource(submission);
 const discovery = await client.discoverResources({
   query: "I need a tool that can search code repositories and summarize the project structure.",
 });
@@ -158,16 +219,19 @@ and delegation-chain validation. Production callers create signed output with
 `createVerifiablePresentation({ signer, ... })`; the exported
 `createUnsignedPresentationPayload()` helper exists for deterministic internal
 construction and tests, and its output is rejected by the production parser.
-Presentation Request signing is deliberately left to the purpose-constrained
-Runtime/session entry point introduced by the next implementation step rather
-than exposed as an unrestricted SDK signing callback. The legacy
+Presentation Request signing is performed through the purpose-constrained
+Runtime/session boundary rather than an unrestricted SDK signing callback. The legacy
 `MinimalVerifiablePresentation` remains available only as a low-level parsing
 compatibility type and is not accepted as a production-verified VP. Private
 keys are supplied through the existing trusted signer interface; the SDK does
-not become a credential wallet. Existing OAN-native VC bytes must be preserved
-and passed through an explicit representation adapter for reissuance or
-enveloping; fields are never silently rewritten into VCDM v2. VP v1 does not
-implement selective disclosure.
+not become a credential wallet. Existing credential bytes are preserved and
+passed through an explicit representation adapter when reissuance or enveloping
+is required; fields are never silently rewritten. The current OAN VP profile
+presents complete credentials and does not implement selective disclosure.
+
+The SDK supports `eddsa-jcs-2022`, `oan-sm2-sm3-jcs-2026`, and
+`mldsa44-jcs-2024`. Cryptosuite selection is explicit: adding ML-DSA-44 does not
+change existing Ed25519 or SM2 identities and credentials.
 
 Identity creation and registration-material helpers generate the DID Document,
 OAN Identity record and signed registration material locally. Private keys stay
